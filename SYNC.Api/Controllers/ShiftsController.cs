@@ -181,4 +181,18 @@ public class ShiftsController : ControllerBase
         
         return Ok(result);
     }
+    [HttpGet("/api/Users/me/shifts")]
+    [Authorize]
+    public async Task<IActionResult> GetMyShifts([FromQuery] DateTime? from, [FromQuery] DateTime? to)
+    {
+        var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                          ?? User.FindFirst("sub")?.Value
+                          ?? User.FindFirst("userId")?.Value;
+
+        if (!int.TryParse(userIdClaim, out var userId))
+            return Unauthorized();
+
+        var shifts = await _shiftService.GetMyShiftsAsync(userId, from, to);
+        return Ok(shifts);
+    }
 }

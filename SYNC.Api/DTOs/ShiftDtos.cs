@@ -27,3 +27,11 @@ public record WorkerIndividualStatsDto(
 );
 
 public record ImportResultDto(int Successful, int Failed, List<string> Errors);
+
+public record MyShiftDto(
+    int AssignmentId,
+    int ShiftId,
+    DateTime StartTime,
+    DateTime EndTime,
+    string Description
+);
