@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
   Users,
@@ -8,94 +8,115 @@ import {
   UserPlus,
   Plus,
   Clock3,
-  Upload,
-  Pencil,
-  Eye,
   X,
-  Trash2
+  Trash2,
 } from 'lucide-react';
+import {
+  assignWorker,
+  createShiftPool,
+  deleteShift,
+  getAllShifts,
+  getWorkersForAssignment,
+  removeWorkerFromShift,
+  type ShiftPool,
+  type WorkerOption,
+} from '../api/shifts';
+import StaffDirectory from '../components/staff/StaffDirectory';
 
 type Tab = 'changes' | 'workers' | 'settlements';
 type ViewMode = 'grid' | 'list';
 
-interface Shift {
-  id: string;
-  date: string;
-  startTime: string;
-  endTime: string;
-  department: string;
-  assigned: number;
-  total: number;
-  assignedEmployeeIds: string[];
-}
-
-interface Employee {
-  id: string;
-  firstName: string;
-  lastName: string;
-  phone: string;
-  department: string;
-  shiftsThisMonth: number;
-}
-
-const initialEmployees: Employee[] = [
-  { id: '1', firstName: 'Sofiia', lastName: 'Kovalova', phone: '798481404', department: 'Produkcja', shiftsThisMonth: 6 },
-  { id: '2', firstName: 'Anna', lastName: 'Nowak', phone: '600123456', department: 'Magazyn', shiftsThisMonth: 8 },
-  { id: '3', firstName: 'Jan', lastName: 'Kowalski', phone: '600987654', department: 'Pakowanie', shiftsThisMonth: 4 },
-  { id: '4', firstName: 'Maria', lastName: 'Wiśniewska', phone: '601234567', department: 'Produkcja', shiftsThisMonth: 10 },
-  { id: '5', firstName: 'Piotr', lastName: 'Zieliński', phone: '602345678', department: 'Magazyn', shiftsThisMonth: 7 },
-  { id: '6', firstName: 'Aleksandra', lastName: 'Wójcik', phone: '603456789', department: 'Kontrola jakości', shiftsThisMonth: 5 },
-  { id: '7', firstName: 'Michał', lastName: 'Kamiński', phone: '604567890', department: 'Produkcja', shiftsThisMonth: 9 },
-  { id: '8', firstName: 'Natalia', lastName: 'Lewandowska', phone: '605678901', department: 'Pakowanie', shiftsThisMonth: 6 },
-  { id: '9', firstName: 'Jakub', lastName: 'Dąbrowski', phone: '606789012', department: 'Utrzymanie ruchu', shiftsThisMonth: 3 },
-  { id: '10', firstName: 'Zuzanna', lastName: 'Kozłowska', phone: '607890123', department: 'Magazyn', shiftsThisMonth: 8 },
-  { id: '11', firstName: 'Tomasz', lastName: 'Jankowski', phone: '608901234', department: 'Produkcja', shiftsThisMonth: 11 },
-  { id: '12', firstName: 'Julia', lastName: 'Mazur', phone: '609012345', department: 'Pakowanie', shiftsThisMonth: 5 },
+const DEPARTMENTS = [
+  'Produkcja',
+  'Magazyn',
+  'Pakowanie',
+  'Kontrola jakości',
+  'Utrzymanie ruchu',
 ];
 
+const SHIFT_TEMPLATES = [
+  { id: 'morning', name: 'Zmiana poranna', startTime: '06:00', endTime: '14:00' },
+  { id: 'afternoon', name: 'Zmiana popołudniowa', startTime: '14:00', endTime: '22:00' },
+  { id: 'night', name: 'Zmiana nocna', startTime: '22:00', endTime: '06:00' },
+];
+
+function padMonth(value: number) {
+  return String(value).padStart(2, '0');
+}
+
+function formatShiftDate(iso: string) {
+  return new Date(iso).toLocaleDateString('pl-PL', {
+    day: '2-digit',
+    month: '2-digit',
+  });
+}
+
+function formatShiftTime(iso: string) {
+  return new Date(iso).toLocaleTimeString('pl-PL', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function isInSelectedMonth(iso: string, month: string, year: string) {
+  const date = new Date(iso);
+  return (
+    !Number.isNaN(date.getTime()) &&
+    padMonth(date.getMonth() + 1) === month &&
+    String(date.getFullYear()) === year
+  );
+}
+
+function toLocalDateValue(date: Date) {
+  return `${date.getFullYear()}-${padMonth(date.getMonth() + 1)}-${padMonth(date.getDate())}`;
+}
+
+function combineLocalDateTime(date: string, time: string) {
+  return new Date(`${date}T${time}:00`);
+}
+
+function buildShiftRange(date: string, startTime: string, endTime: string) {
+  const start = combineLocalDateTime(date, startTime);
+  let end = combineLocalDateTime(date, endTime);
+
+  if (end.getTime() <= start.getTime()) {
+    end = new Date(end.getTime() + 24 * 60 * 60 * 1000);
+  }
+
+  return { start, end };
+}
+
 export default function Coordinator() {
+  const now = new Date();
   const [activeTab, setActiveTab] = useState<Tab>('changes');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
-  const [month, setMonth] = useState('11');
-  const [year, setYear] = useState('2026');
+  const [month, setMonth] = useState(padMonth(now.getMonth() + 1));
+  const [year, setYear] = useState(String(now.getFullYear()));
 
-  const [shifts, setShifts] = useState<Shift[]>([
-    { id: '1', date: '01', startTime: '06:00', endTime: '14:00', department: 'PRODUKCJA', assigned: 2, total: 4, assignedEmployeeIds: ['1', '4'] },
-    { id: '2', date: '02', startTime: '14:00', endTime: '22:00', department: 'MAGAZYN', assigned: 1, total: 3, assignedEmployeeIds: ['2'] },
-    { id: '3', date: '03', startTime: '22:00', endTime: '06:00', department: 'PAKOWANIE', assigned: 2, total: 3, assignedEmployeeIds: ['3', '8'] },
-    { id: '4', date: '05', startTime: '06:00', endTime: '14:00', department: 'PRODUKCJA', assigned: 1, total: 4, assignedEmployeeIds: ['7'] },
-    { id: '5', date: '07', startTime: '14:00', endTime: '22:00', department: 'KONTROLA JAKOŚCI', assigned: 2, total: 2, assignedEmployeeIds: ['6', '9'] },
-    { id: '6', date: '10', startTime: '06:00', endTime: '14:00', department: 'MAGAZYN', assigned: 2, total: 3, assignedEmployeeIds: ['5', '10'] },
-    { id: '7', date: '12', startTime: '14:00', endTime: '22:00', department: 'PAKOWANIE', assigned: 1, total: 3, assignedEmployeeIds: ['12'] },
-    { id: '8', date: '15', startTime: '22:00', endTime: '06:00', department: 'PRODUKCJA', assigned: 2, total: 4, assignedEmployeeIds: ['11', '4'] },
-    { id: '9', date: '18', startTime: '06:00', endTime: '14:00', department: 'UTRZYMANIE RUCHU', assigned: 1, total: 2, assignedEmployeeIds: ['9'] },
-    { id: '10', date: '22', startTime: '14:00', endTime: '22:00', department: 'PRODUKCJA', assigned: 0, total: 3, assignedEmployeeIds: [] },
-    { id: '11', date: '24', startTime: '06:00', endTime: '14:00', department: 'MAGAZYN', assigned: 0, total: 3, assignedEmployeeIds: [] },
-    { id: '12', date: '27', startTime: '14:00', endTime: '22:00', department: 'PAKOWANIE', assigned: 0, total: 2, assignedEmployeeIds: [] },
-  ]);
+  const [shifts, setShifts] = useState<ShiftPool[]>([]);
+  const [shiftsLoading, setShiftsLoading] = useState(true);
+  const [shiftsError, setShiftsError] = useState('');
+  const [actionMessage, setActionMessage] = useState('');
+  const [actionError, setActionError] = useState('');
 
-  const [employees, setEmployees] = useState<Employee[]>(initialEmployees);
-  const [search, setSearch] = useState('');
-  const [showAssignmentForm, setShowAssignmentForm] = useState(false);
   const [showPoolForm, setShowPoolForm] = useState(false);
-  const [poolDate, setPoolDate] = useState('2026-11-28');
-  const [poolDepartment, setPoolDepartment] = useState('PRODUKCJA');
-  const [poolStartTime, setPoolStartTime] = useState('06:00');
-  const [poolEndTime, setPoolEndTime] = useState('14:00');
-  const [poolPlaces, setPoolPlaces] = useState('3');
-  const [assignmentShiftId, setAssignmentShiftId] = useState('1');
-  const [assignmentEmployeeId, setAssignmentEmployeeId] = useState('');
+  const [showAssignForm, setShowAssignForm] = useState(false);
+  const [selectedShift, setSelectedShift] = useState<ShiftPool | null>(null);
+  const [busyShiftId, setBusyShiftId] = useState<number | null>(null);
 
-  const [showForm, setShowForm] = useState(false);
-  const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
-  const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
+  const [poolDate, setPoolDate] = useState(toLocalDateValue(now));
+  const [poolTemplate, setPoolTemplate] = useState(SHIFT_TEMPLATES[1].id);
+  const [poolStartTime, setPoolStartTime] = useState(SHIFT_TEMPLATES[1].startTime);
+  const [poolEndTime, setPoolEndTime] = useState(SHIFT_TEMPLATES[1].endTime);
+  const [poolDepartment, setPoolDepartment] = useState(DEPARTMENTS[0]);
+  const [poolSpots, setPoolSpots] = useState(3);
+  const [savingPool, setSavingPool] = useState(false);
 
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [department, setDepartment] = useState('Produkcja');
-
-  const [importMessage, setImportMessage] = useState('');
+  const [assignShiftId, setAssignShiftId] = useState('');
+  const [assignWorkerId, setAssignWorkerId] = useState('');
+  const [workers, setWorkers] = useState<WorkerOption[]>([]);
+  const [workersLoading, setWorkersLoading] = useState(false);
+  const [assigning, setAssigning] = useState(false);
 
   const months = [
     { value: '01', label: 'Styczeń' },
@@ -112,189 +133,183 @@ export default function Coordinator() {
     { value: '12', label: 'Grudzień' },
   ];
 
-  function openAssignmentForm() {
-    const firstAvailableShift = shifts.find((shift) => shift.assigned < shift.total);
-    setAssignmentShiftId(firstAvailableShift?.id ?? '');
-    setAssignmentEmployeeId('');
-    setShowAssignmentForm(true);
-  }
+  const loadShifts = useCallback(async () => {
+    setShiftsLoading(true);
+    setShiftsError('');
 
-  const selectedAssignmentShift = shifts.find((shift) => shift.id === assignmentShiftId);
-  const availableEmployees = employees.filter((employee) => {
-    if (!selectedAssignmentShift) return false;
-    return !selectedAssignmentShift.assignedEmployeeIds.includes(employee.id);
-  });
-
-  function handleAssignEmployee(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedAssignmentShift || !assignmentEmployeeId) return;
-    if (selectedAssignmentShift.assigned >= selectedAssignmentShift.total) return;
-
-    setShifts((previous) =>
-      previous.map((shift) =>
-        shift.id === assignmentShiftId
-          ? {
-              ...shift,
-              assignedEmployeeIds: [...shift.assignedEmployeeIds, assignmentEmployeeId],
-              assigned: shift.assigned + 1,
-            }
-          : shift
-      )
-    );
-    setEmployees((previous) =>
-      previous.map((employee) =>
-        employee.id === assignmentEmployeeId
-          ? { ...employee, shiftsThisMonth: employee.shiftsThisMonth + 1 }
-          : employee
-      )
-    );
-    setShowAssignmentForm(false);
-  }
-
-  function handleCreatePool(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    const [selectedYear, selectedMonth, selectedDay] = poolDate.split('-');
-    const places = Number(poolPlaces);
-
-    if (!selectedYear || !selectedMonth || !selectedDay || !Number.isInteger(places) || places < 1) {
-      return;
-    }
-
-    const newShift: Shift = {
-      id: Date.now().toString(),
-      date: selectedDay,
-      startTime: poolStartTime,
-      endTime: poolEndTime,
-      department: poolDepartment,
-      assigned: 0,
-      total: places,
-      assignedEmployeeIds: [],
-    };
-
-    setShifts((previous) => [...previous, newShift]);
-    setMonth(selectedMonth);
-    setYear(selectedYear);
-    setShowPoolForm(false);
-  }
-
-  function handleDeleteShift(shiftId: string) {
-    setShifts((previous) =>
-      previous.filter((shift) => shift.id !== shiftId)
-    );
-  }
-
-  function handleDeleteEmployee(employee: Employee) {
-    const confirmed = window.confirm(
-      `Czy na pewno chcesz usunąć pracownika ${employee.firstName} ${employee.lastName}?`
-    );
-
-    if (!confirmed) return;
-
-    setEmployees((previous) =>
-      previous.filter((item) => item.id !== employee.id)
-    );
-
-    // Usuń pracownika również z obsady zmian i zaktualizuj liczbę miejsc.
-    setShifts((previous) =>
-      previous.map((shift) => {
-        if (!shift.assignedEmployeeIds.includes(employee.id)) return shift;
-
-        const assignedEmployeeIds = shift.assignedEmployeeIds.filter(
-          (id) => id !== employee.id
-        );
-
-        return {
-          ...shift,
-          assignedEmployeeIds,
-          assigned: assignedEmployeeIds.length,
-        };
-      })
-    );
-
-    if (selectedEmployee?.id === employee.id) setSelectedEmployee(null);
-    if (editingEmployee?.id === employee.id) {
-      setEditingEmployee(null);
-      setShowForm(false);
-    }
-  }
-
-  function openAddForm() {
-    setEditingEmployee(null);
-    setFirstName('');
-    setLastName('');
-    setPhone('');
-    setDepartment('Produkcja');
-    setShowForm(true);
-  }
-
-  function openEditForm(employee: Employee) {
-    setEditingEmployee(employee);
-    setFirstName(employee.firstName);
-    setLastName(employee.lastName);
-    setPhone(employee.phone);
-    setDepartment(employee.department);
-    setShowForm(true);
-  }
-
-  function handleSaveEmployee(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (editingEmployee) {
-      setEmployees((previous) =>
-        previous.map((employee) =>
-          employee.id === editingEmployee.id
-            ? {
-                ...employee,
-                firstName,
-                lastName,
-                phone,
-                department,
-              }
-            : employee
-        )
+    try {
+      const data = await getAllShifts();
+      setShifts(data);
+    } catch (error) {
+      setShiftsError(
+        error instanceof Error ? error.message : 'Nie udało się pobrać grafiku zmian.',
       );
-    } else {
-      const newEmployee: Employee = {
-        id: Date.now().toString(),
-        firstName,
-        lastName,
-        phone,
-        department,
-        shiftsThisMonth: 0,
-      };
-
-      setEmployees((previous) => [...previous, newEmployee]);
+    } finally {
+      setShiftsLoading(false);
     }
+  }, []);
 
-    setShowForm(false);
+  useEffect(() => {
+    void loadShifts();
+  }, [loadShifts]);
+
+  const filteredShifts = useMemo(
+    () =>
+      shifts
+        .filter((shift) => isInSelectedMonth(shift.startTime, month, year))
+        .sort(
+          (a, b) =>
+            new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
+        ),
+    [shifts, month, year],
+  );
+
+  function applyTemplate(templateId: string) {
+    const template = SHIFT_TEMPLATES.find((item) => item.id === templateId);
+    setPoolTemplate(templateId);
+    if (!template) return;
+    setPoolStartTime(template.startTime);
+    setPoolEndTime(template.endTime);
   }
 
-  const filteredEmployees = employees.filter((employee) => {
-    const fullName = `${employee.firstName} ${employee.lastName}`;
+  function openPoolForm() {
+    setActionError('');
+    setPoolDate(toLocalDateValue(new Date()));
+    applyTemplate(SHIFT_TEMPLATES[1].id);
+    setPoolDepartment(DEPARTMENTS[0]);
+    setPoolSpots(3);
+    setShowPoolForm(true);
+  }
 
-    return (
-      fullName.toLowerCase().includes(search.toLowerCase()) ||
-      employee.phone.includes(search) ||
-      employee.department.toLowerCase().includes(search.toLowerCase())
-    );
-  });
+  async function openAssignForm(shiftId?: number) {
+    setActionError('');
+    setAssignShiftId(shiftId ? String(shiftId) : '');
+    setAssignWorkerId('');
+    setShowAssignForm(true);
+    setWorkersLoading(true);
+
+    try {
+      const data = await getWorkersForAssignment();
+      setWorkers(data);
+    } catch (error) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : 'Nie udało się pobrać listy pracowników.',
+      );
+    } finally {
+      setWorkersLoading(false);
+    }
+  }
+
+  async function handleCreatePool(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingPool(true);
+    setActionError('');
+
+    try {
+      const { start, end } = buildShiftRange(poolDate, poolStartTime, poolEndTime);
+      const message = await createShiftPool({
+        startTime: start.toISOString(),
+        endTime: end.toISOString(),
+        description: poolDepartment,
+        spots: Number(poolSpots),
+      });
+      setActionMessage(message);
+      setShowPoolForm(false);
+      const selectedDate = new Date(`${poolDate}T12:00:00`);
+      setMonth(padMonth(selectedDate.getMonth() + 1));
+      setYear(String(selectedDate.getFullYear()));
+      await loadShifts();
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Nie udało się utworzyć puli zmian.',
+      );
+    } finally {
+      setSavingPool(false);
+    }
+  }
+
+  async function handleAssignWorker(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!assignShiftId || !assignWorkerId) return;
+
+    setAssigning(true);
+    setActionError('');
+
+    try {
+      const shiftId = Number(assignShiftId);
+      const message = await assignWorker(shiftId, Number(assignWorkerId));
+      setActionMessage(message);
+      setShowAssignForm(false);
+      const refreshed = await getAllShifts();
+      setShifts(refreshed);
+      const updated = refreshed.find((shift) => shift.shiftId === shiftId);
+      if (updated) setSelectedShift(updated);
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Nie udało się przypisać pracownika.',
+      );
+    } finally {
+      setAssigning(false);
+    }
+  }
+
+  async function handleDeleteShift(shiftId: number) {
+    if (!window.confirm('Czy na pewno usunąć tę zmianę?')) return;
+
+    setBusyShiftId(shiftId);
+    setActionError('');
+
+    try {
+      const message = await deleteShift(shiftId);
+      setActionMessage(message);
+      setSelectedShift((current) =>
+        current?.shiftId === shiftId ? null : current,
+      );
+      await loadShifts();
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Nie udało się usunąć zmiany.',
+      );
+    } finally {
+      setBusyShiftId(null);
+    }
+  }
+
+  async function handleRemoveWorker(shiftId: number, workerId: number) {
+    setBusyShiftId(shiftId);
+    setActionError('');
+
+    try {
+      const message = await removeWorkerFromShift(shiftId, workerId);
+      setActionMessage(message);
+      const refreshed = await getAllShifts();
+      setShifts(refreshed);
+      const updated = refreshed.find((shift) => shift.shiftId === shiftId);
+      setSelectedShift(updated ?? null);
+    } catch (error) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : 'Nie udało się usunąć pracownika ze zmiany.',
+      );
+    } finally {
+      setBusyShiftId(null);
+    }
+  }
 
   return (
-      <div className="min-h-screen w-full bg-transparent text-slate-800">
+    <div className="min-h-screen w-full bg-transparent text-slate-800">
       <div className="w-full space-y-6 pt-3">
-
-        {/* Nagłówek */}
         <header>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-800 md:text-4xl">
             Centrum koordynatora
           </h1>
         </header>
 
-        {/* Panel zakładek */}
         <section className="rounded-3xl border border-white/80 bg-white/85 p-5 shadow-sm backdrop-blur-sm">
           <div className="flex flex-wrap justify-center gap-x-8 gap-y-5">
-
             <button
               type="button"
               onClick={() => setActiveTab('changes')}
@@ -335,10 +350,8 @@ export default function Coordinator() {
             </button>
           </div>
 
-          {/* Filtry zakładki Zmiany */}
           {activeTab === 'changes' && (
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-
               <div className="flex rounded-xl bg-slate-100/80 p-1">
                 <button
                   type="button"
@@ -349,10 +362,10 @@ export default function Coordinator() {
                       : 'text-slate-500 hover:bg-slate-50/70 hover:text-slate-700'
                   }`}
                   title="Widok kafelkowy"
+                  aria-label="Widok kafelkowy"
                 >
                   <LayoutGrid size={18} />
                 </button>
-
                 <button
                   type="button"
                   onClick={() => setViewMode('list')}
@@ -362,6 +375,7 @@ export default function Coordinator() {
                       : 'text-slate-500 hover:bg-slate-50/70 hover:text-slate-700'
                   }`}
                   title="Widok listy"
+                  aria-label="Widok listy"
                 >
                   <List size={18} />
                 </button>
@@ -371,6 +385,7 @@ export default function Coordinator() {
                 value={month}
                 onChange={(event) => setMonth(event.target.value)}
                 className="rounded-xl border border-slate-200 bg-white px-5 py-3"
+                aria-label="Wybierz miesiąc"
               >
                 {months.map((item) => (
                   <option key={item.value} value={item.value}>
@@ -383,6 +398,7 @@ export default function Coordinator() {
                 value={year}
                 onChange={(event) => setYear(event.target.value)}
                 className="rounded-xl border border-slate-200 bg-white px-5 py-3"
+                aria-label="Wybierz rok"
               >
                 <option value="2025">2025</option>
                 <option value="2026">2026</option>
@@ -393,321 +409,230 @@ export default function Coordinator() {
           )}
         </section>
 
-        {/* Akcje nad listą zmian */}
         {activeTab === 'changes' && (
-          <div className="flex flex-wrap justify-end gap-3 pt-1">
-            <button
-              type="button"
-              onClick={openAssignmentForm}
-              className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-5 py-3 font-semibold text-slate-700 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
-            >
-              <UserPlus size={18} strokeWidth={1.8} />
-              Przypisz ręcznie
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPoolDate(`${year}-${month}-28`);
-                setPoolDepartment('PRODUKCJA');
-                setPoolStartTime('06:00');
-                setPoolEndTime('14:00');
-                setPoolPlaces('3');
-                setShowPoolForm(true);
-              }}
-              className="flex items-center gap-2 rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-slate-700 hover:shadow-md"
-            >
-              <Plus size={18} strokeWidth={2} />
-              Nowa pula
-            </button>
-          </div>
-        )}
-
-        {/* ZAKŁADKA ZMIANY */}
-        {activeTab === 'changes' && (
-          <section
-            className={
-              viewMode === 'grid'
-                ? 'grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3'
-                : 'flex flex-col gap-3'
-            }
-          >
-            {shifts.map((shift) => (
-              <article
-                key={shift.id}
-                className={
-                  viewMode === 'grid'
-                    ? `relative rounded-3xl border p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${shift.assigned >= shift.total ? 'border-emerald-200 bg-emerald-50/70' : 'border-white/80 bg-white'}`
-                    : `flex flex-col gap-4 rounded-2xl border p-4 shadow-sm transition hover:shadow-md md:flex-row md:items-center md:justify-between ${shift.assigned >= shift.total ? 'border-emerald-200 bg-emerald-50/70' : 'border-white/80 bg-white'}`
-                }
+          <>
+            <div className="flex flex-wrap justify-end gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => void openAssignForm()}
+                className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-5 py-3 font-semibold text-slate-700 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
               >
-                {viewMode === 'grid' ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteShift(shift.id)}
-                      className="absolute right-4 top-4 rounded-xl p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-500"
-                      title="Usuń zmianę"
-                      aria-label={`Usuń zmianę ${shift.date}`}
-                    >
-                      <Trash2 size={19} strokeWidth={1.8} />
-                    </button>
-                    <div className="flex items-center gap-2 text-sm font-semibold text-blue-600">
-                      <CalendarDays size={17} strokeWidth={1.8} />
-                      {shift.date}.{month}.{year}
-                    </div>
-                    <div className="mt-3 flex items-center gap-2 text-xl font-bold sm:text-2xl">
-                      <Clock3 size={21} className="text-slate-400" strokeWidth={1.8} />
-                      {shift.startTime} – {shift.endTime}
-                    </div>
-                    <div className="my-5 border-t border-slate-100" />
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="font-semibold text-slate-500">{shift.department}</span>
-                      <span className={`rounded-xl px-3 py-1.5 text-sm font-bold ${shift.assigned >= shift.total ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-50 text-blue-700'}`}>
-                        {shift.assigned} / {shift.total} osób
-                      </span>
-                    </div>
-                    <p className="mt-3 text-sm text-slate-500">
-                      {shift.total - shift.assigned > 0
-                        ? `Wolne miejsca: ${shift.total - shift.assigned}`
-                        : 'Wszystkie miejsca obsadzone'}
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex flex-1 flex-wrap items-center gap-x-8 gap-y-3">
-                      <div className="min-w-[90px]">
-                        <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Data</p>
-                        <p className="font-semibold text-slate-800">{shift.date}.{month}.{year}</p>
-                      </div>
-                      <div className="min-w-[125px]">
-                        <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Godziny</p>
-                        <p className="font-semibold text-slate-800">{shift.startTime} – {shift.endTime}</p>
-                      </div>
-                      <div className="min-w-[130px]">
-                        <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Dział</p>
-                        <p className="font-semibold text-slate-800">{shift.department}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Obsada</p>
-                        <p className={`font-semibold ${shift.assigned >= shift.total ? 'text-emerald-800' : 'text-blue-700'}`}>{shift.assigned} / {shift.total} osób</p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteShift(shift.id)}
-                      className="self-end rounded-xl p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-500 md:self-center"
-                      title="Usuń zmianę"
-                      aria-label={`Usuń zmianę ${shift.date}`}
-                    >
-                      <Trash2 size={19} strokeWidth={1.8} />
-                    </button>
-                  </>
-                )}
-              </article>
-            ))}
-
-            {shifts.length === 0 && (
-              <div className="rounded-3xl border border-white/80 bg-white p-8 text-center shadow-sm md:col-span-2 xl:col-span-3">
-                <p className="text-slate-500">Brak zmian do wyświetlenia.</p>
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* ZAKŁADKA PRACOWNICY */}
-        {activeTab === 'workers' && (
-          <section className="space-y-5">
-
-            {/* Nagłówek bazy */}
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-2xl font-bold">
-                  Baza pracowników
-                </h2>
-                <p className="mt-1 text-slate-500">
-                  Zarządzanie pracownikami fabryki
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={openAddForm}
-                  className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 hover:shadow-md"
-                >
-                  <UserPlus size={18} /> Dodaj pracownika
-                </button>
-
-                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 font-semibold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-                  <Upload size={18} strokeWidth={1.8} /> Import z Excela
-                  <input
-                    type="file"
-                    accept=".xlsx,.xls"
-                    className="hidden"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-
-                      if (file) {
-                        setImportMessage(
-                          `Wybrano plik: ${file.name}. Import zostanie podłączony w kolejnym etapie.`
-                        );
-                      }
-                    }}
-                  />
-                </label>
-              </div>
+                <UserPlus size={18} strokeWidth={1.8} />
+                Przypisz ręcznie
+              </button>
+              <button
+                type="button"
+                onClick={openPoolForm}
+                className="flex items-center gap-2 rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-slate-700 hover:shadow-md"
+              >
+                <Plus size={18} strokeWidth={2} />
+                Nowa pula
+              </button>
             </div>
 
-            {/* Informacja o imporcie */}
-            {importMessage && (
-              <div className="rounded-2xl border border-blue-100 bg-blue-50/80 p-4 text-sm text-blue-700">
-                {importMessage}
+            {(actionMessage || actionError) && (
+              <div
+                className={`rounded-2xl border p-4 text-sm ${
+                  actionError
+                    ? 'border-red-100 bg-red-50 text-red-700'
+                    : 'border-blue-100 bg-blue-50 text-blue-700'
+                }`}
+              >
+                {actionError || actionMessage}
               </div>
             )}
 
-            {/* Liczba pracowników */}
-            <div className="rounded-3xl border border-white/80 bg-white/85 p-5 shadow-sm backdrop-blur-sm">
-              <p className="text-sm text-slate-500">
-                Liczba pracowników
-              </p>
-              <p className="mt-1 text-3xl font-bold">
-                {employees.length}
-              </p>
-            </div>
-
-            {/* Wyszukiwanie */}
-            <div className="rounded-3xl border border-white/80 bg-white/85 p-5 shadow-sm backdrop-blur-sm">
-              <label
-                htmlFor="employee-search"
-                className="mb-2 block font-medium"
-              >
-                Wyszukaj pracownika
-              </label>
-
-              <input
-                id="employee-search"
-                type="text"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Imię, nazwisko, telefon lub dział..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70/60 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
-              />
-            </div>
-
-            {/* Tabela pracowników */}
-            <div className="overflow-hidden rounded-3xl border border-white/80 bg-white shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[750px] border-collapse text-left">
-                  <thead className="bg-slate-50/70">
-                    <tr>
-                      <th className="px-5 py-4 font-semibold text-slate-600">
-                        Pracownik
-                      </th>
-                      <th className="px-5 py-4 font-semibold text-slate-600">
-                        Kontakt
-                      </th>
-                      <th className="px-5 py-4 font-semibold text-slate-600">
-                        Dział
-                      </th>
-                      <th className="px-5 py-4 font-semibold text-slate-600">
-                        Zmiany w miesiącu
-                      </th>
-                      <th className="px-5 py-4 font-semibold text-slate-600">
-                        Akcje
-                      </th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {filteredEmployees.map((employee) => (
-                      <tr
-                        key={employee.id}
-                        className="border-t border-slate-100 transition hover:bg-blue-50/30"
-                      >
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-700">
-                              {employee.firstName[0]}
-                              {employee.lastName[0]}
-                            </div>
-
-                            <p className="font-semibold">
-                              {employee.firstName} {employee.lastName}
-                            </p>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4 text-slate-600">
-                          {employee.phone}
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <span className="rounded-xl bg-slate-100/80 px-3 py-1.5 text-sm font-medium">
-                            {employee.department}
-                          </span>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <span className="rounded-xl bg-blue-50 px-3 py-1.5 font-semibold text-blue-700">
-                            {employee.shiftsThisMonth}
-                          </span>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <div className="flex gap-3">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedEmployee(employee)}
-                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-blue-700 transition hover:bg-blue-50"
-                            >
-                              <Eye size={15} /> Profil
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => openEditForm(employee)}
-                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                            >
-                              <Pencil size={15} /> Edytuj
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteEmployee(employee)}
-                              className="inline-flex items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
-                              title={`Usuń pracownika ${employee.firstName} ${employee.lastName}`}
-                              aria-label={`Usuń pracownika ${employee.firstName} ${employee.lastName}`}
-                            >
-                              <Trash2 size={17} strokeWidth={1.8} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {filteredEmployees.length === 0 && (
-                <div className="p-8 text-center text-slate-500">
-                  Nie znaleziono pracowników.
+            <section
+              className={
+                viewMode === 'grid'
+                  ? 'grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3'
+                  : 'flex flex-col gap-3'
+              }
+            >
+              {shiftsLoading && (
+                <div className="rounded-3xl border border-white/80 bg-white p-8 text-center shadow-sm md:col-span-2 xl:col-span-3">
+                  <p className="text-slate-500">Ładowanie grafiku zmian...</p>
                 </div>
               )}
-            </div>
-          </section>
+
+              {!shiftsLoading && shiftsError && (
+                <div className="rounded-3xl border border-red-100 bg-white p-8 text-center shadow-sm md:col-span-2 xl:col-span-3">
+                  <p className="text-red-600">{shiftsError}</p>
+                </div>
+              )}
+
+              {!shiftsLoading &&
+                !shiftsError &&
+                filteredShifts.map((shift) => {
+                  const isFull =
+                    shift.assignedWorkers.length >= shift.requiredWorkers;
+
+                  return (
+                    <article
+                      key={shift.shiftId}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedShift(shift)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setSelectedShift(shift);
+                        }
+                      }}
+                      className={
+                        viewMode === 'grid'
+                          ? `relative cursor-pointer rounded-3xl border p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
+                              isFull
+                                ? 'border-emerald-200 bg-emerald-50/70'
+                                : 'border-white/80 bg-white'
+                            }`
+                          : `relative flex cursor-pointer flex-col gap-4 rounded-2xl border p-4 shadow-sm transition hover:shadow-md md:flex-row md:items-center md:justify-between ${
+                              isFull
+                                ? 'border-emerald-200 bg-emerald-50/70'
+                                : 'border-white/80 bg-white'
+                            }`
+                      }
+                    >
+                      {viewMode === 'grid' ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleDeleteShift(shift.shiftId);
+                            }}
+                            disabled={busyShiftId === shift.shiftId}
+                            className="absolute right-4 top-4 rounded-xl p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-500 disabled:opacity-50"
+                            title="Usuń zmianę"
+                            aria-label={`Usuń zmianę ${formatShiftDate(shift.startTime)}`}
+                          >
+                            <Trash2 size={19} strokeWidth={1.8} />
+                          </button>
+
+                          <div className="flex items-center gap-2 text-sm font-semibold text-blue-600">
+                            <CalendarDays size={17} strokeWidth={1.8} />
+                            {formatShiftDate(shift.startTime)}
+                          </div>
+
+                          <div className="mt-3 flex items-center gap-2 text-xl font-bold sm:text-2xl">
+                            <Clock3 size={21} className="text-slate-400" strokeWidth={1.8} />
+                            {formatShiftTime(shift.startTime)} – {formatShiftTime(shift.endTime)}
+                          </div>
+
+                          <div className="my-5 border-t border-slate-100" />
+
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-semibold text-slate-500">
+                              {shift.description || 'Bez działu'}
+                            </span>
+                            <span
+                              className={`rounded-xl px-3 py-1.5 text-sm font-bold ${
+                                isFull
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-blue-50 text-blue-700'
+                              }`}
+                            >
+                              {shift.assignedWorkers.length} / {shift.requiredWorkers} osób
+                            </span>
+                          </div>
+
+                          <p className="mt-3 text-sm text-slate-500">
+                            {shift.requiredWorkers - shift.assignedWorkers.length > 0
+                              ? `Wolne miejsca: ${shift.requiredWorkers - shift.assignedWorkers.length}`
+                              : 'Wszystkie miejsca obsadzone'}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex flex-1 flex-wrap items-center gap-x-8 gap-y-3">
+                            <div className="min-w-[90px]">
+                              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                                Data
+                              </p>
+                              <p className="font-semibold text-slate-800">
+                                {formatShiftDate(shift.startTime)}
+                              </p>
+                            </div>
+                            <div className="min-w-[125px]">
+                              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                                Godziny
+                              </p>
+                              <p className="font-semibold text-slate-800">
+                                {formatShiftTime(shift.startTime)} – {formatShiftTime(shift.endTime)}
+                              </p>
+                            </div>
+                            <div className="min-w-[130px]">
+                              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                                Dział
+                              </p>
+                              <p className="font-semibold text-slate-800">
+                                {shift.description || 'Bez działu'}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                                Obsada
+                              </p>
+                              <p
+                                className={`font-semibold ${
+                                  isFull ? 'text-emerald-800' : 'text-blue-700'
+                                }`}
+                              >
+                                {shift.assignedWorkers.length} / {shift.requiredWorkers} osób
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleDeleteShift(shift.shiftId);
+                            }}
+                            disabled={busyShiftId === shift.shiftId}
+                            className="self-end rounded-xl p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-500 disabled:opacity-50 md:self-center"
+                            title="Usuń zmianę"
+                            aria-label={`Usuń zmianę ${formatShiftDate(shift.startTime)}`}
+                          >
+                            <Trash2 size={19} strokeWidth={1.8} />
+                          </button>
+                        </>
+                      )}
+                    </article>
+                  );
+                })}
+
+              {!shiftsLoading && !shiftsError && filteredShifts.length === 0 && (
+                <div className="rounded-3xl border border-white/80 bg-white p-8 text-center shadow-sm md:col-span-2 xl:col-span-3">
+                  <p className="text-slate-500">Brak zmian do wyświetlenia.</p>
+                </div>
+              )}
+            </section>
+          </>
         )}
 
-        {/* ZAKŁADKA ROZLICZENIA - NA RAZIE PUSTA */}
+        {activeTab === 'workers' && (
+          <StaffDirectory
+            month={month}
+            year={year}
+            onMonthChange={setMonth}
+            onYearChange={setYear}
+            showHeader={false}
+          />
+        )}
+
         {activeTab === 'settlements' && <section />}
       </div>
 
-      {/* FORMULARZ WYSTAWIANIA NOWEJ PULI */}
       {showPoolForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-3xl border border-white/80 bg-white p-6 shadow-2xl shadow-slate-900/10">
             <div className="mb-5 flex items-center justify-between">
               <div>
                 <h2 className="text-2xl font-bold">Wystaw nową pulę</h2>
-                <p className="mt-1 text-sm text-slate-500">Utwórz zmianę i określ liczbę dostępnych miejsc.</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Utwórz zmianę i określ liczbę dostępnych miejsc.
+                </p>
               </div>
               <button
                 type="button"
@@ -721,7 +646,9 @@ export default function Coordinator() {
 
             <form onSubmit={handleCreatePool} className="space-y-4">
               <div>
-                <label htmlFor="pool-date" className="mb-1 block font-medium">Data</label>
+                <label htmlFor="pool-date" className="mb-1 block font-medium">
+                  Data
+                </label>
                 <input
                   id="pool-date"
                   type="date"
@@ -733,61 +660,83 @@ export default function Coordinator() {
               </div>
 
               <div>
-                <label htmlFor="pool-department" className="mb-1 block font-medium">Dział</label>
+                <label htmlFor="pool-template" className="mb-1 block font-medium">
+                  Szablon zmiany
+                </label>
+                <select
+                  id="pool-template"
+                  value={poolTemplate}
+                  onChange={(event) => applyTemplate(event.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                >
+                  {SHIFT_TEMPLATES.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name} ({template.startTime}–{template.endTime})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="pool-start" className="mb-1 block font-medium">
+                    Od
+                  </label>
+                  <input
+                    id="pool-start"
+                    type="time"
+                    required
+                    value={poolStartTime}
+                    onChange={(event) => setPoolStartTime(event.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="pool-end" className="mb-1 block font-medium">
+                    Do
+                  </label>
+                  <input
+                    id="pool-end"
+                    type="time"
+                    required
+                    value={poolEndTime}
+                    onChange={(event) => setPoolEndTime(event.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="pool-department" className="mb-1 block font-medium">
+                  Dział
+                </label>
                 <select
                   id="pool-department"
                   value={poolDepartment}
                   onChange={(event) => setPoolDepartment(event.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
                 >
-                  <option value="PRODUKCJA">Produkcja</option>
-                  <option value="MAGAZYN">Magazyn</option>
-                  <option value="PAKOWANIE">Pakowanie</option>
-                  <option value="KONTROLA JAKOŚCI">Kontrola jakości</option>
-                  <option value="UTRZYMANIE RUCHU">Utrzymanie ruchu</option>
+                  {DEPARTMENTS.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div>
-                <label className="mb-1 block font-medium">Godziny</label>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="pool-start" className="mb-1 block text-xs text-slate-500">Od</label>
-                    <input
-                      id="pool-start"
-                      type="time"
-                      required
-                      value={poolStartTime}
-                      onChange={(event) => setPoolStartTime(event.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="pool-end" className="mb-1 block text-xs text-slate-500">Do</label>
-                    <input
-                      id="pool-end"
-                      type="time"
-                      required
-                      value={poolEndTime}
-                      onChange={(event) => setPoolEndTime(event.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="pool-places" className="mb-1 block font-medium">Miejsca</label>
+                <label htmlFor="pool-spots" className="mb-1 block font-medium">
+                  Liczba miejsc
+                </label>
                 <input
-                  id="pool-places"
+                  id="pool-spots"
                   type="number"
-                  min="1"
-                  max="100"
+                  min={1}
+                  max={100}
                   required
-                  value={poolPlaces}
-                  onChange={(event) => setPoolPlaces(event.target.value)}
+                  value={poolSpots}
+                  onChange={(event) => setPoolSpots(Number(event.target.value))}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
-                  placeholder="Liczba miejsc"
                 />
               </div>
 
@@ -801,9 +750,10 @@ export default function Coordinator() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700"
+                  disabled={savingPool}
+                  className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 disabled:opacity-50"
                 >
-                  Wystaw pulę
+                  {savingPool ? 'Zapisywanie...' : 'Wystaw pulę'}
                 </button>
               </div>
             </form>
@@ -811,18 +761,19 @@ export default function Coordinator() {
         </div>
       )}
 
-      {/* FORMULARZ RĘCZNEGO PRZYPISANIA */}
-      {showAssignmentForm && (
+      {showAssignForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-3xl border border-white/80 bg-white p-6 shadow-2xl shadow-slate-900/10">
             <div className="mb-5 flex items-center justify-between">
               <div>
                 <h2 className="text-2xl font-bold">Przypisz pracownika</h2>
-                <p className="mt-1 text-sm text-slate-500">Wybierz zmianę i dowolnego dostępnego pracownika.</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Wybierz zmianę i dostępnego pracownika.
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowAssignmentForm(false)}
+                onClick={() => setShowAssignForm(false)}
                 className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                 aria-label="Zamknij formularz"
               >
@@ -830,68 +781,73 @@ export default function Coordinator() {
               </button>
             </div>
 
-            <form onSubmit={handleAssignEmployee} className="space-y-4">
+            <form onSubmit={handleAssignWorker} className="space-y-4">
               <div>
-                <label htmlFor="assignment-shift" className="mb-1 block font-medium">Zmiana</label>
+                <label htmlFor="assignment-shift" className="mb-1 block font-medium">
+                  Zmiana
+                </label>
                 <select
                   id="assignment-shift"
                   required
-                  value={assignmentShiftId}
-                  onChange={(event) => {
-                    setAssignmentShiftId(event.target.value);
-                    setAssignmentEmployeeId('');
-                  }}
+                  value={assignShiftId}
+                  onChange={(event) => setAssignShiftId(event.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
                 >
-                  {shifts.filter((shift) => shift.assigned < shift.total).map((shift) => (
-                    <option key={shift.id} value={shift.id}>
-                      {shift.date}.{month}.{year} · {shift.startTime}–{shift.endTime} · {shift.department} ({shift.assigned}/{shift.total})
+                  <option value="">Wybierz zmianę</option>
+                  {filteredShifts
+                    .filter((shift) => shift.assignedWorkers.length < shift.requiredWorkers)
+                    .map((shift) => (
+                      <option key={shift.shiftId} value={shift.shiftId}>
+                        {formatShiftDate(shift.startTime)} {formatShiftTime(shift.startTime)}–
+                        {formatShiftTime(shift.endTime)} ({shift.description || 'Bez działu'})
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="assignment-worker" className="mb-1 block font-medium">
+                  Pracownik
+                </label>
+                <select
+                  id="assignment-worker"
+                  required
+                  value={assignWorkerId}
+                  onChange={(event) => setAssignWorkerId(event.target.value)}
+                  disabled={workersLoading}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50 disabled:opacity-60"
+                >
+                  <option value="">
+                    {workersLoading ? 'Ładowanie...' : 'Wybierz pracownika'}
+                  </option>
+                  {workers.map((worker) => (
+                    <option key={worker.id} value={worker.id}>
+                      {worker.fullName}
                     </option>
                   ))}
                 </select>
               </div>
 
-              {selectedAssignmentShift && (
-                <div>
-                  <label htmlFor="assignment-employee" className="mb-1 block font-medium">Dostępny pracownik</label>
-                  <select
-                    id="assignment-employee"
-                    required
-                    value={assignmentEmployeeId}
-                    onChange={(event) => setAssignmentEmployeeId(event.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
-                  >
-                    <option value="">Wybierz pracownika</option>
-                    {availableEmployees.map((employee) => (
-                      <option key={employee.id} value={employee.id}>
-                        {employee.firstName} {employee.lastName}
-                      </option>
-                    ))}
-                  </select>
-                  {availableEmployees.length === 0 && (
-                    <p className="mt-2 text-sm text-amber-700">Brak dostępnych pracowników do wybranej zmiany.</p>
-                  )}
-                </div>
+              {!workersLoading && workers.length === 0 && (
+                <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
+                  Brak dostępnych pracowników do przypisania.
+                </p>
               )}
-
-              {shifts.length === 0 || !shifts.some((shift) => shift.assigned < shift.total) ? (
-                <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-700">Brak zmian z wolnymi miejscami.</p>
-              ) : null}
 
               <div className="flex justify-end gap-3 pt-3">
                 <button
                   type="button"
-                  onClick={() => setShowAssignmentForm(false)}
+                  onClick={() => setShowAssignForm(false)}
                   className="rounded-xl border border-slate-200 bg-white px-5 py-3 font-semibold text-slate-600 transition hover:bg-slate-50"
                 >
                   Anuluj
                 </button>
                 <button
                   type="submit"
-                  disabled={!selectedAssignmentShift || !assignmentEmployeeId || availableEmployees.length === 0}
-                  className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  disabled={assigning || workersLoading || !assignShiftId || !assignWorkerId}
+                  className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 disabled:opacity-50"
                 >
-                  Przypisz
+                  {assigning ? 'Przypisywanie...' : 'Przypisz'}
                 </button>
               </div>
             </form>
@@ -899,170 +855,86 @@ export default function Coordinator() {
         </div>
       )}
 
-      {/* FORMULARZ DODAWANIA / EDYCJI */}
-      {showForm && (
+      {selectedShift && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-3xl border border-white/80 bg-white p-6 shadow-2xl shadow-slate-900/10">
             <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-2xl font-bold">
-                {editingEmployee
-                  ? 'Edytuj pracownika'
-                  : 'Dodaj pracownika'}
-              </h2>
-
+              <h2 className="text-2xl font-bold">Szczegóły zmiany</h2>
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={() => setSelectedShift(null)}
                 className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Zamknij szczegóły zmiany"
               >
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEmployee} className="space-y-4">
-              <div>
-                <label className="mb-1 block font-medium">
-                  Imię
-                </label>
-                <input
-                  required
-                  value={firstName}
-                  onChange={(event) => setFirstName(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
-                  placeholder="Imię"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-medium">
-                  Nazwisko
-                </label>
-                <input
-                  required
-                  value={lastName}
-                  onChange={(event) => setLastName(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
-                  placeholder="Nazwisko"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-medium">
-                  Telefon
-                </label>
-                <input
-                  required
-                  value={phone}
-                  onChange={(event) => setPhone(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
-                  placeholder="Numer telefonu"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-medium">
-                  Dział
-                </label>
-                <select
-                  value={department}
-                  onChange={(event) => setDepartment(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
-                >
-                  <option>Produkcja</option>
-                  <option>Magazyn</option>
-                  <option>Pakowanie</option>
-                  <option>Kontrola jakości</option>
-                  <option>Utrzymanie ruchu</option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setShowForm(false)}
-                  className="rounded-xl border border-slate-200 bg-white px-5 py-3 font-semibold text-slate-600 transition hover:bg-slate-50/70"
-                >
-                  Anuluj
-                </button>
-
-                <button
-                  type="submit"
-                  className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 hover:shadow-md"
-                >
-                  Zapisz
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* PROFIL PRACOWNIKA */}
-      {selectedEmployee && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-3xl border border-white/80 bg-white p-6 shadow-2xl shadow-slate-900/10">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-2xl font-bold">
-                Profil pracownika
-              </h2>
-
-              <button
-                type="button"
-                onClick={() => setSelectedEmployee(null)}
-                className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-4 rounded-xl bg-slate-50/70 p-4">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-blue-100 text-xl font-bold text-blue-700">
-                {selectedEmployee.firstName[0]}
-                {selectedEmployee.lastName[0]}
-              </div>
-
-              <div>
-                <h3 className="text-xl font-bold">
-                  {selectedEmployee.firstName} {selectedEmployee.lastName}
-                </h3>
-                <p className="text-slate-500">
-                  {selectedEmployee.department}
+            <div className="space-y-3">
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
+                <p className="text-sm text-slate-500">Termin</p>
+                <p className="font-semibold">
+                  {formatShiftDate(selectedShift.startTime)}{' '}
+                  {formatShiftTime(selectedShift.startTime)} –{' '}
+                  {formatShiftTime(selectedShift.endTime)}
                 </p>
               </div>
-            </div>
-
-            <div className="mt-5 space-y-3">
               <div className="rounded-2xl border border-slate-100 bg-white p-4">
-                <p className="text-sm text-slate-500">Telefon</p>
-                <p className="font-semibold">{selectedEmployee.phone}</p>
-              </div>
-
-              <div className="rounded-2xl border border-slate-100 bg-white p-4">
-                <p className="text-sm text-slate-500">
-                  Zmiany w tym miesiącu
+                <p className="text-sm text-slate-500">Dział</p>
+                <p className="font-semibold">
+                  {selectedShift.description || 'Bez działu'}
                 </p>
+              </div>
+              <div className="rounded-2xl border border-slate-100 bg-white p-4">
+                <p className="text-sm text-slate-500">Obsada</p>
                 <p className="text-2xl font-bold text-blue-600">
-                  {selectedEmployee.shiftsThisMonth}
+                  {selectedShift.assignedWorkers.length} / {selectedShift.requiredWorkers}
                 </p>
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-3">
+            <div className="mt-5">
+              <h3 className="mb-3 font-semibold">Przypisani pracownicy</h3>
+              {selectedShift.assignedWorkers.length === 0 ? (
+                <p className="text-sm text-slate-500">
+                  Nikt nie jest jeszcze przypisany.
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {selectedShift.assignedWorkers.map((worker) => (
+                    <li
+                      key={worker.workerId}
+                      className="flex items-center justify-between rounded-xl border border-slate-100 px-4 py-3"
+                    >
+                      <span className="font-medium">{worker.fullName}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleRemoveWorker(selectedShift.shiftId, worker.workerId)
+                        }
+                        disabled={busyShiftId === selectedShift.shiftId}
+                        className="text-sm font-medium text-red-600 hover:text-red-700 disabled:opacity-50"
+                      >
+                        Usuń
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-wrap justify-end gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  openEditForm(selectedEmployee);
-                  setSelectedEmployee(null);
-                }}
+                onClick={() => void openAssignForm(selectedShift.shiftId)}
                 className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 hover:shadow-md"
               >
-                Edytuj profil
+                Przypisz pracownika
               </button>
-
               <button
                 type="button"
-                onClick={() => setSelectedEmployee(null)}
-                className="rounded-xl border border-slate-200 px-5 py-3 font-semibold text-slate-600 transition hover:bg-slate-50/70"
+                onClick={() => setSelectedShift(null)}
+                className="rounded-xl border border-slate-200 px-5 py-3 font-semibold text-slate-600 transition hover:bg-slate-50"
               >
                 Zamknij
               </button>

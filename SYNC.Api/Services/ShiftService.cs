@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using Microsoft.EntityFrameworkCore;
 using SYNC.Api.Data;
 using SYNC.Api.DTOs;
@@ -17,10 +18,19 @@ public class ShiftService : IShiftService
 
     public async Task<OperationResult> CreateShiftPoolAsync(CreateShiftPoolDto dto, int coordinatorId)
     {
+        if (dto.Spots < 1)
+            return new OperationResult(false, "Liczba miejsc musi być większa od zera.");
+
+        var start = dto.StartTime.ToUniversalTime();
+        var end = dto.EndTime.ToUniversalTime();
+
+        if (end <= start)
+            return new OperationResult(false, "Godzina zakończenia musi być późniejsza niż godzina rozpoczęcia.");
+
         var shift = new Shift
         {
-            StartTime = dto.StartTime.ToUniversalTime(),
-            EndTime = dto.EndTime.ToUniversalTime(),
+            StartTime = start,
+            EndTime = end,
             RequiredWorkers = dto.Spots,
             Description = dto.Description,
             CoordinatorId = coordinatorId
@@ -48,6 +58,22 @@ public class ShiftService : IShiftService
             .ToListAsync();
     }
 
+    public async Task<CrmShiftDto?> GetShiftByIdAsync(int shiftId)
+    {
+        return await _db.Shifts
+            .AsNoTracking()
+            .Where(s => s.Id == shiftId)
+            .Select(s => new CrmShiftDto(
+                s.Id,
+                s.StartTime,
+                s.EndTime,
+                s.Description ?? "",
+                s.RequiredWorkers,
+                s.Assignments.Select(sa => new CrmWorkerDto(sa.Worker.Id, sa.Worker.FullName)).ToList()
+            ))
+            .FirstOrDefaultAsync();
+    }
+
     public async Task<OperationResult> AssignWorkerManuallyAsync(int shiftId, int workerId)
     {
         var shift = await _db.Shifts
@@ -56,6 +82,13 @@ public class ShiftService : IShiftService
 
         if (shift == null)
             return new OperationResult(false, "Nie znaleziono takiej zmiany.");
+
+        var worker = await _db.Users.FirstOrDefaultAsync(u => u.Id == workerId);
+        if (worker == null || worker.Role != UserRole.Worker)
+            return new OperationResult(false, "Nie znaleziono pracownika do przypisania.");
+
+        if (shift.Assignments.Count >= shift.RequiredWorkers)
+            return new OperationResult(false, "Brak wolnych miejsc na tej zmianie.");
 
         if (shift.Assignments.Any(sa => sa.WorkerId == workerId))
             return new OperationResult(false, "Ten pracownik jest już przypisany do tej zmiany!");
@@ -102,9 +135,70 @@ public class ShiftService : IShiftService
     {
         return await _db.Users
             .AsNoTracking()
-            .Where(u => u.Role != UserRole.Admin) 
+            .Where(u => u.Role == UserRole.Worker)
             .Select(u => new WorkerListDto(u.Id, u.FullName, u.Email ?? "", u.PhoneNumber ?? ""))
             .ToListAsync();
+    }
+
+    public async Task<List<WorkerHrDto>> GetStaffAsync(int month, int year)
+    {
+        var workers = await _db.Users
+            .AsNoTracking()
+            .Include(u => u.Assignments)
+            .ThenInclude(a => a.Shift)
+            .Where(u => u.Role == UserRole.Worker)
+            .OrderBy(u => u.FullName)
+            .ToListAsync();
+
+        return workers
+            .Select(worker => ToWorkerHrDto(worker, month, year))
+            .ToList();
+    }
+
+    public async Task<WorkerHrDto?> GetStaffMemberAsync(int workerId, int month, int year)
+    {
+        var worker = await _db.Users
+            .AsNoTracking()
+            .Include(u => u.Assignments)
+            .ThenInclude(a => a.Shift)
+            .FirstOrDefaultAsync(u => u.Id == workerId && u.Role == UserRole.Worker);
+
+        return worker == null ? null : ToWorkerHrDto(worker, month, year);
+    }
+
+    public async Task<OperationResult> CreateWorkerAsync(CreateWorkerDto dto)
+    {
+        var fullName = (dto.FullName ?? "").Trim();
+        var email = (dto.Email ?? "").Trim();
+        var phone = (dto.PhoneNumber ?? "").Trim();
+        var password = dto.Password ?? "";
+
+        if (string.IsNullOrWhiteSpace(fullName))
+            return new OperationResult(false, "Imię i nazwisko są wymagane.");
+
+        if (!IsValidEmail(email))
+            return new OperationResult(false, "Podaj poprawny adres e-mail.");
+
+        if (string.IsNullOrWhiteSpace(phone))
+            return new OperationResult(false, "Numer telefonu jest wymagany.");
+
+        if (password.Length < 8)
+            return new OperationResult(false, "Hasło musi mieć co najmniej 8 znaków.");
+
+        if (await _db.Users.AnyAsync(u => u.Email == email))
+            return new OperationResult(false, "Użytkownik z tym adresem e-mail już istnieje.");
+
+        _db.Users.Add(new User
+        {
+            FullName = fullName,
+            Email = email,
+            PhoneNumber = phone,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+            Role = UserRole.Worker
+        });
+
+        await _db.SaveChangesAsync();
+        return new OperationResult(true, "Konto pracownika zostało utworzone.");
     }
 
     public async Task<List<WorkerIndividualStatsDto>> GetWorkersStatsAsync()
@@ -136,11 +230,28 @@ public class ShiftService : IShiftService
     public async Task<OperationResult> UpdateWorkerAsync(int workerId, UpdateWorkerDto dto)
     {
         var worker = await _db.Users.FindAsync(workerId);
-        if (worker == null) return new OperationResult(false, "Pracownik nie został znaleziony.");
+        if (worker == null || worker.Role != UserRole.Worker)
+            return new OperationResult(false, "Pracownik nie został znaleziony.");
 
-        worker.FullName = dto.FullName;
-        worker.PhoneNumber = dto.PhoneNumber;
-        worker.Email = dto.Email;
+        var fullName = (dto.FullName ?? "").Trim();
+        var email = (dto.Email ?? "").Trim();
+        var phone = (dto.PhoneNumber ?? "").Trim();
+
+        if (string.IsNullOrWhiteSpace(fullName))
+            return new OperationResult(false, "Imię i nazwisko są wymagane.");
+
+        if (!IsValidEmail(email))
+            return new OperationResult(false, "Podaj poprawny adres e-mail.");
+
+        if (string.IsNullOrWhiteSpace(phone))
+            return new OperationResult(false, "Numer telefonu jest wymagany.");
+
+        if (await _db.Users.AnyAsync(u => u.Email == email && u.Id != workerId))
+            return new OperationResult(false, "Użytkownik z tym adresem e-mail już istnieje.");
+
+        worker.FullName = fullName;
+        worker.PhoneNumber = phone;
+        worker.Email = email;
 
         await _db.SaveChangesAsync();
         return new OperationResult(true, "Dane pracownika zostały zaktualizowane.");
@@ -152,7 +263,8 @@ public class ShiftService : IShiftService
             .Include(u => u.Assignments) 
             .FirstOrDefaultAsync(u => u.Id == workerId);
             
-        if (worker == null) return new OperationResult(false, "Pracownik nie został znaleziony.");
+        if (worker == null || worker.Role != UserRole.Worker)
+            return new OperationResult(false, "Pracownik nie został znaleziony.");
 
         if (worker.Assignments != null && worker.Assignments.Any())
         {
@@ -170,52 +282,203 @@ public class ShiftService : IShiftService
         int successful = 0;
         int failed = 0;
         var errors = new List<string>();
+        var emailsInFile = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        using var workbook = new XLWorkbook(excelStream);
-        var worksheet = workbook.Worksheet(1);
-        var rows = worksheet.RangeUsed().RowsUsed().Skip(1);
-
-        foreach (var row in rows)
+        XLWorkbook workbook;
+        try
         {
-            try
+            workbook = new XLWorkbook(excelStream);
+        }
+        catch
+        {
+            return new ImportResultDto(0, 1, ["Nie udało się odczytać pliku. Wymagany jest poprawny arkusz .xlsx."]);
+        }
+
+        using (workbook)
+        {
+            var worksheet = workbook.Worksheets.FirstOrDefault();
+            var usedRange = worksheet?.RangeUsed();
+            if (worksheet == null || usedRange == null)
+                return new ImportResultDto(0, 1, ["Arkusz jest pusty. Oczekiwane kolumny: Imię i nazwisko, Telefon, Email, Hasło."]);
+
+            var headerRow = usedRange.FirstRow();
+            if (!HasExpectedImportHeaders(headerRow))
             {
-                var fullName = row.Cell(1).GetValue<string>();
-                var phone = row.Cell(2).GetValue<string>();
-                var email = row.Cell(3).GetValue<string>();
-                var password = row.Cell(4).GetValue<string>();
+                return new ImportResultDto(0, 1, [
+                    "Nieprawidłowy wiersz nagłówka. Wymagane kolumny: Imię i nazwisko, Telefon, Email, Hasło."
+                ]);
+            }
 
-                if (string.IsNullOrWhiteSpace(email)) continue;
+            foreach (var row in usedRange.RowsUsed().Skip(1))
+            {
+                try
+                {
+                    var fullName = row.Cell(1).GetValue<string>().Trim();
+                    var phone = row.Cell(2).GetValue<string>().Trim();
+                    var email = row.Cell(3).GetValue<string>().Trim();
+                    var password = row.Cell(4).GetValue<string>().Trim();
 
-                var exists = await _db.Users.AnyAsync(u => u.Email == email);
-                if (exists)
+                    if (string.IsNullOrWhiteSpace(fullName) &&
+                        string.IsNullOrWhiteSpace(phone) &&
+                        string.IsNullOrWhiteSpace(email) &&
+                        string.IsNullOrWhiteSpace(password))
+                    {
+                        continue;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(fullName) ||
+                        string.IsNullOrWhiteSpace(phone) ||
+                        string.IsNullOrWhiteSpace(email) ||
+                        string.IsNullOrWhiteSpace(password))
+                    {
+                        failed++;
+                        errors.Add($"Wiersz {row.RowNumber()}: wszystkie kolumny są wymagane.");
+                        continue;
+                    }
+
+                    if (!IsValidEmail(email))
+                    {
+                        failed++;
+                        errors.Add($"Wiersz {row.RowNumber()}: niepoprawny e-mail ({email}).");
+                        continue;
+                    }
+
+                    if (password.Length < 8)
+                    {
+                        failed++;
+                        errors.Add($"Wiersz {row.RowNumber()}: hasło musi mieć co najmniej 8 znaków ({email}).");
+                        continue;
+                    }
+
+                    if (!emailsInFile.Add(email))
+                    {
+                        failed++;
+                        errors.Add($"Wiersz {row.RowNumber()}: e-mail {email} powtarza się w pliku.");
+                        continue;
+                    }
+
+                    if (await _db.Users.AnyAsync(u => u.Email == email))
+                    {
+                        failed++;
+                        errors.Add($"Wiersz {row.RowNumber()}: e-mail {email} już istnieje.");
+                        continue;
+                    }
+
+                    _db.Users.Add(new User
+                    {
+                        FullName = fullName,
+                        PhoneNumber = phone,
+                        Email = email,
+                        PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+                        Role = UserRole.Worker
+                    });
+                    successful++;
+                }
+                catch (Exception ex)
                 {
                     failed++;
-                    errors.Add($"Email {email} już istnieje.");
-                    continue;
+                    errors.Add($"Błąd w wierszu {row.RowNumber()}: {ex.Message}");
                 }
-
-                var user = new User
-                {
-                    FullName = fullName,
-                    PhoneNumber = phone,
-                    Email = email,
-                    PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
-                    Role = UserRole.Worker
-                };
-                
-                _db.Users.Add(user);
-                successful++;
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                errors.Add($"Błąd w wierszu {row.RowNumber()}: {ex.Message}");
             }
         }
 
         if (successful > 0)
             await _db.SaveChangesAsync();
 
+        if (successful == 0 && failed == 0)
+            errors.Add("Plik nie zawiera żadnych wierszy z danymi pracowników.");
+
         return new ImportResultDto(successful, failed, errors);
+    }
+<<<<<<< Updated upstream
+
+    private static WorkerHrDto ToWorkerHrDto(User worker, int month, int year)
+    {
+        var shiftsThisMonth = worker.Assignments.Count(assignment =>
+        {
+            var start = assignment.Shift.StartTime.ToLocalTime();
+            return start.Month == month && start.Year == year;
+        });
+
+        return new WorkerHrDto(
+            worker.Id,
+            worker.FullName,
+            worker.Email ?? "",
+            worker.PhoneNumber ?? "",
+            shiftsThisMonth
+        );
+    }
+
+    private static bool IsValidEmail(string email)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return false;
+
+        try
+        {
+            _ = new MailAddress(email);
+            return email.Contains('@');
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool HasExpectedImportHeaders(IXLRangeRow headerRow)
+    {
+        var name = NormalizeHeader(headerRow.Cell(1).GetValue<string>());
+        var phone = NormalizeHeader(headerRow.Cell(2).GetValue<string>());
+        var email = NormalizeHeader(headerRow.Cell(3).GetValue<string>());
+        var password = NormalizeHeader(headerRow.Cell(4).GetValue<string>());
+
+        var nameOk = name.Contains("imie") || name.Contains("nazwisko") || name.Contains("name");
+        var phoneOk = phone.Contains("telefon") || phone.Contains("phone");
+        var emailOk = email.Contains("email") || email.Contains("mail");
+        var passwordOk = password.Contains("haslo") || password.Contains("password");
+
+        return nameOk && phoneOk && emailOk && passwordOk;
+    }
+
+    private static string NormalizeHeader(string value)
+    {
+        return (value ?? "")
+            .Trim()
+            .ToLowerInvariant()
+            .Replace("ą", "a")
+            .Replace("ć", "c")
+            .Replace("ę", "e")
+            .Replace("ł", "l")
+            .Replace("ń", "n")
+            .Replace("ó", "o")
+            .Replace("ś", "s")
+            .Replace("ź", "z")
+            .Replace("ż", "z");
+=======
+    
+    public async Task<List<MyShiftDto>> GetMyShiftsAsync(int userId, DateTime? from = null, DateTime? to = null)
+    {
+        var query = _db.ShiftAssignments
+            .AsNoTracking()
+            .Include(a => a.Shift)
+            .Where(a => a.WorkerId == userId);
+
+        if (from.HasValue)
+            query = query.Where(a => a.Shift.EndTime >= from.Value.ToUniversalTime());
+
+        if (to.HasValue)
+            query = query.Where(a => a.Shift.StartTime <= to.Value.ToUniversalTime());
+
+        return await query
+            .OrderBy(a => a.Shift.StartTime)
+            .Select(a => new MyShiftDto(
+                a.Id,
+                a.ShiftId,
+                a.Shift.StartTime,
+                a.Shift.EndTime,
+                a.Shift.Description ?? "Zmiana"
+            ))
+            .ToListAsync();
+>>>>>>> Stashed changes
     }
 }
