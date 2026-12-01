@@ -454,4 +454,29 @@ public class ShiftService : IShiftService
             .Replace("ź", "z")
             .Replace("ż", "z");
     }
+
+    public async Task<List<MyShiftDto>> GetMyShiftsAsync(int userId, DateTime? from = null, DateTime? to = null)
+    {
+        var query = _db.ShiftAssignments
+            .AsNoTracking()
+            .Include(a => a.Shift)
+            .Where(a => a.WorkerId == userId);
+
+        if (from.HasValue)
+            query = query.Where(a => a.Shift.EndTime >= from.Value.ToUniversalTime());
+
+        if (to.HasValue)
+            query = query.Where(a => a.Shift.StartTime <= to.Value.ToUniversalTime());
+
+        return await query
+            .OrderBy(a => a.Shift.StartTime)
+            .Select(a => new MyShiftDto(
+                a.Id,
+                a.ShiftId,
+                a.Shift.StartTime,
+                a.Shift.EndTime,
+                a.Shift.Description ?? "Zmiana"
+            ))
+            .ToListAsync();
+    }
 }

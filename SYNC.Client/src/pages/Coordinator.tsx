@@ -426,6 +426,7 @@ async function openAssignForm(shiftId?: number) {
                       : 'text-slate-500 hover:bg-slate-50/70 hover:text-slate-700'
                   }`}
                   title="Widok kafelkowy"
+                  aria-label="Widok kafelkowy"
                 >
                   <LayoutGrid size={18} />
                 </button>
@@ -439,6 +440,7 @@ async function openAssignForm(shiftId?: number) {
                       : 'text-slate-500 hover:bg-slate-50/70 hover:text-slate-700'
                   }`}
                   title="Widok listy"
+                  aria-label="Widok listy"
                 >
                   <List size={18} />
                 </button>
@@ -448,6 +450,7 @@ async function openAssignForm(shiftId?: number) {
                 value={month}
                 onChange={(event) => setMonth(event.target.value)}
                 className="rounded-xl border border-slate-200 bg-white px-5 py-3"
+                aria-label="Wybierz miesiąc"
               >
                 {months.map((item) => (
                   <option key={item.value} value={item.value}>
@@ -460,6 +463,7 @@ async function openAssignForm(shiftId?: number) {
                 value={year}
                 onChange={(event) => setYear(event.target.value)}
                 className="rounded-xl border border-slate-200 bg-white px-5 py-3"
+                aria-label="Wybierz rok"
               >
                 <option value="2025">2025</option>
                 <option value="2026">2026</option>
@@ -535,6 +539,17 @@ async function openAssignForm(shiftId?: number) {
                 return (
                   <article
                     key={shift.shiftId}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (
+                        event.target === event.currentTarget &&
+                        (event.key === 'Enter' || event.key === ' ')
+                      ) {
+                        event.preventDefault();
+                        setSelectedShift(shift);
+                      }
+                    }}
                     className={
                       viewMode === 'grid'
                         ? `relative cursor-pointer rounded-3xl border p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
@@ -846,63 +861,59 @@ async function openAssignForm(shiftId?: number) {
             </div>
 
             <form onSubmit={handleAssignWorker} className="space-y-4">
+              {assignShiftId ? (
+                <div>
+                  <label className="mb-1 block font-medium">
+                    Wybrana zmiana
+                  </label>
 
-{assignShiftId ? (
-    <div>
-        <label className="mb-1 block font-medium">
-            Wybrana zmiana
-        </label>
+                  <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3">
+                    {assignTargetShift ? (
+                      <>
+                        <p className="font-semibold text-slate-800">
+                          {formatShiftDate(assignTargetShift.startTime)}{' '}
+                          {formatShiftTime(assignTargetShift.startTime)} –{' '}
+                          {formatShiftTime(assignTargetShift.endTime)}
+                        </p>
+                        <p className="mt-1 text-sm text-slate-500">
+                          {assignTargetShift.description || 'Bez działu'}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-sm text-slate-500">
+                        Ładowanie danych zmiany...
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="mb-1 block font-medium">Zmiana</label>
 
-        <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3">
-            {assignTargetShift ? (
-                <>
-                    <p className="font-semibold text-slate-800">
-                        {formatShiftDate(assignTargetShift.startTime)}{' '}
-                        {formatShiftTime(assignTargetShift.startTime)} –{' '}
-                        {formatShiftTime(assignTargetShift.endTime)}
-                    </p>
-                    <p className="mt-1 text-sm text-slate-500">
-                        {assignTargetShift.description || 'Bez działu'}
-                    </p>
-                </>
-            ) : (
-                <p className="text-sm text-slate-500">
-                    Ładowanie danych zmiany...
-                </p>
-            )}
-        </div>
-    </div>
-) : (
-    <div>
-        <label className="mb-1 block font-medium">
-            Zmiana
-        </label>
+                  <select
+                    required
+                    value={assignShiftId}
+                    onChange={(event) => setAssignShiftId(event.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                  >
+                    <option value="">Wybierz zmianę</option>
 
-        <select
-            required
-            value={assignShiftId}
-            onChange={(event) => setAssignShiftId(event.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
-        >
-            <option value="">Wybierz zmianę</option>
-
-            {filteredShifts
-                .filter(
-                    (shift) =>
-                        shift.assignedWorkers.length < shift.requiredWorkers
-                )
-                .map((shift) => (
-                    <option key={shift.shiftId} value={shift.shiftId}>
-                        {formatShiftDate(shift.startTime)}{' '}
-                        {formatShiftTime(shift.startTime)}–
-                        {formatShiftTime(shift.endTime)} (
-                        {shift.description || 'Bez działu'})
-                    </option>
-                ))}
-        </select>
-    </div>
-)}
-
+                    {filteredShifts
+                      .filter(
+                        (shift) =>
+                          shift.assignedWorkers.length < shift.requiredWorkers
+                      )
+                      .map((shift) => (
+                        <option key={shift.shiftId} value={shift.shiftId}>
+                          {formatShiftDate(shift.startTime)}{' '}
+                          {formatShiftTime(shift.startTime)}–
+                          {formatShiftTime(shift.endTime)} (
+                          {shift.description || 'Bez działu'})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="mb-1 block font-medium">Pracownik</label>
@@ -969,6 +980,7 @@ async function openAssignForm(shiftId?: number) {
                 type="button"
                 onClick={() => setSelectedShift(null)}
                 className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Zamknij szczegóły zmiany"
               >
                 <X size={20} />
               </button>
