@@ -390,7 +390,6 @@ public class ShiftService : IShiftService
 
         return new ImportResultDto(successful, failed, errors);
     }
-<<<<<<< Updated upstream
 
     private static WorkerHrDto ToWorkerHrDto(User worker, int month, int year)
     {
@@ -454,8 +453,8 @@ public class ShiftService : IShiftService
             .Replace("ś", "s")
             .Replace("ź", "z")
             .Replace("ż", "z");
-=======
-    
+    }
+
     public async Task<List<MyShiftDto>> GetMyShiftsAsync(int userId, DateTime? from = null, DateTime? to = null)
     {
         var query = _db.ShiftAssignments
@@ -479,6 +478,5 @@ public class ShiftService : IShiftService
                 a.Shift.Description ?? "Zmiana"
             ))
             .ToListAsync();
->>>>>>> Stashed changes
     }
 }

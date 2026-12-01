@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
@@ -11,6 +12,7 @@ import {
   X,
   Trash2,
 } from 'lucide-react';
+
 import {
   assignWorker,
   createShiftPool,
@@ -21,6 +23,7 @@ import {
   type ShiftPool,
   type WorkerOption,
 } from '../api/shifts';
+
 import StaffDirectory from '../components/staff/StaffDirectory';
 
 type Tab = 'changes' | 'workers' | 'settlements';
@@ -60,6 +63,7 @@ function formatShiftTime(iso: string) {
 
 function isInSelectedMonth(iso: string, month: string, year: string) {
   const date = new Date(iso);
+
   return (
     !Number.isNaN(date.getTime()) &&
     padMonth(date.getMonth() + 1) === month &&
@@ -88,22 +92,29 @@ function buildShiftRange(date: string, startTime: string, endTime: string) {
 
 export default function Coordinator() {
   const now = new Date();
+
   const [activeTab, setActiveTab] = useState<Tab>('changes');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
+
   const [month, setMonth] = useState(padMonth(now.getMonth() + 1));
   const [year, setYear] = useState(String(now.getFullYear()));
 
+  // Dane zmian pobierane z API
   const [shifts, setShifts] = useState<ShiftPool[]>([]);
   const [shiftsLoading, setShiftsLoading] = useState(true);
   const [shiftsError, setShiftsError] = useState('');
+
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
 
+  // Formularze i szczegóły
   const [showPoolForm, setShowPoolForm] = useState(false);
   const [showAssignForm, setShowAssignForm] = useState(false);
   const [selectedShift, setSelectedShift] = useState<ShiftPool | null>(null);
+
   const [busyShiftId, setBusyShiftId] = useState<number | null>(null);
 
+  // Formularz nowej puli
   const [poolDate, setPoolDate] = useState(toLocalDateValue(now));
   const [poolTemplate, setPoolTemplate] = useState(SHIFT_TEMPLATES[1].id);
   const [poolStartTime, setPoolStartTime] = useState(SHIFT_TEMPLATES[1].startTime);
@@ -112,6 +123,7 @@ export default function Coordinator() {
   const [poolSpots, setPoolSpots] = useState(3);
   const [savingPool, setSavingPool] = useState(false);
 
+  // Formularz przypisywania pracownika
   const [assignShiftId, setAssignShiftId] = useState('');
   const [assignWorkerId, setAssignWorkerId] = useState('');
   const [workers, setWorkers] = useState<WorkerOption[]>([]);
@@ -133,6 +145,7 @@ export default function Coordinator() {
     { value: '12', label: 'Grudzień' },
   ];
 
+  // Pobieranie zmian z API
   const loadShifts = useCallback(async () => {
     setShiftsLoading(true);
     setShiftsError('');
@@ -142,7 +155,9 @@ export default function Coordinator() {
       setShifts(data);
     } catch (error) {
       setShiftsError(
-        error instanceof Error ? error.message : 'Nie udało się pobrać grafiku zmian.',
+        error instanceof Error
+          ? error.message
+          : 'Nie udało się pobrać grafiku zmian.'
       );
     } finally {
       setShiftsLoading(false);
@@ -153,21 +168,28 @@ export default function Coordinator() {
     void loadShifts();
   }, [loadShifts]);
 
+  // Filtrowanie zmian według wybranego miesiąca i roku
   const filteredShifts = useMemo(
     () =>
       shifts
         .filter((shift) => isInSelectedMonth(shift.startTime, month, year))
         .sort(
           (a, b) =>
-            new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
+            new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
         ),
-    [shifts, month, year],
+    [shifts, month, year]
   );
+  const assignTargetShift = shifts.find(
+    (shift) => shift.shiftId === Number(assignShiftId)
+);
 
   function applyTemplate(templateId: string) {
     const template = SHIFT_TEMPLATES.find((item) => item.id === templateId);
+
     setPoolTemplate(templateId);
+
     if (!template) return;
+
     setPoolStartTime(template.startTime);
     setPoolEndTime(template.endTime);
   }
@@ -181,49 +203,66 @@ export default function Coordinator() {
     setShowPoolForm(true);
   }
 
-  async function openAssignForm(shiftId?: number) {
+
+async function openAssignForm(shiftId?: number) {
     setActionError('');
+
+    // Zamknij szczegóły zmiany przed otwarciem formularza
+    setSelectedShift(null);
+
     setAssignShiftId(shiftId ? String(shiftId) : '');
     setAssignWorkerId('');
     setShowAssignForm(true);
     setWorkersLoading(true);
 
     try {
-      const data = await getWorkersForAssignment();
-      setWorkers(data);
+        const data = await getWorkersForAssignment();
+        setWorkers(data);
     } catch (error) {
-      setActionError(
-        error instanceof Error
-          ? error.message
-          : 'Nie udało się pobrać listy pracowników.',
-      );
+        setActionError(
+            error instanceof Error
+                ? error.message
+                : 'Nie udało się pobrać listy pracowników.'
+        );
     } finally {
-      setWorkersLoading(false);
+        setWorkersLoading(false);
     }
-  }
+}
+
 
   async function handleCreatePool(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     setSavingPool(true);
     setActionError('');
+    setActionMessage('');
 
     try {
-      const { start, end } = buildShiftRange(poolDate, poolStartTime, poolEndTime);
+      const { start, end } = buildShiftRange(
+        poolDate,
+        poolStartTime,
+        poolEndTime
+      );
+
       const message = await createShiftPool({
         startTime: start.toISOString(),
         endTime: end.toISOString(),
         description: poolDepartment,
         spots: Number(poolSpots),
       });
+
       setActionMessage(message);
       setShowPoolForm(false);
-      const selectedDate = new Date(`${poolDate}T12:00:00`);
-      setMonth(padMonth(selectedDate.getMonth() + 1));
-      setYear(String(selectedDate.getFullYear()));
+
+      setMonth(poolDate.split('-')[1]);
+      setYear(poolDate.split('-')[0]);
+
       await loadShifts();
     } catch (error) {
       setActionError(
-        error instanceof Error ? error.message : 'Nie udało się utworzyć puli zmian.',
+        error instanceof Error
+          ? error.message
+          : 'Nie udało się utworzyć puli zmian.'
       );
     } finally {
       setSavingPool(false);
@@ -232,23 +271,31 @@ export default function Coordinator() {
 
   async function handleAssignWorker(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (!assignShiftId || !assignWorkerId) return;
 
     setAssigning(true);
     setActionError('');
+    setActionMessage('');
 
     try {
       const shiftId = Number(assignShiftId);
-      const message = await assignWorker(shiftId, Number(assignWorkerId));
+
+      const message = await assignWorker(
+        shiftId,
+        Number(assignWorkerId)
+      );
+
       setActionMessage(message);
       setShowAssignForm(false);
       const refreshed = await getAllShifts();
       setShifts(refreshed);
-      const updated = refreshed.find((shift) => shift.shiftId === shiftId);
-      if (updated) setSelectedShift(updated);
+      setSelectedShift(null);
     } catch (error) {
       setActionError(
-        error instanceof Error ? error.message : 'Nie udało się przypisać pracownika.',
+        error instanceof Error
+          ? error.message
+          : 'Nie udało się przypisać pracownika.'
       );
     } finally {
       setAssigning(false);
@@ -260,17 +307,23 @@ export default function Coordinator() {
 
     setBusyShiftId(shiftId);
     setActionError('');
+    setActionMessage('');
 
     try {
       const message = await deleteShift(shiftId);
+
       setActionMessage(message);
+
       setSelectedShift((current) =>
-        current?.shiftId === shiftId ? null : current,
+        current?.shiftId === shiftId ? null : current
       );
+
       await loadShifts();
     } catch (error) {
       setActionError(
-        error instanceof Error ? error.message : 'Nie udało się usunąć zmiany.',
+        error instanceof Error
+          ? error.message
+          : 'Nie udało się usunąć zmiany.'
       );
     } finally {
       setBusyShiftId(null);
@@ -280,19 +333,26 @@ export default function Coordinator() {
   async function handleRemoveWorker(shiftId: number, workerId: number) {
     setBusyShiftId(shiftId);
     setActionError('');
+    setActionMessage('');
 
     try {
       const message = await removeWorkerFromShift(shiftId, workerId);
+
       setActionMessage(message);
+
       const refreshed = await getAllShifts();
       setShifts(refreshed);
-      const updated = refreshed.find((shift) => shift.shiftId === shiftId);
+
+      const updated = refreshed.find(
+        (shift) => shift.shiftId === shiftId
+      );
+
       setSelectedShift(updated ?? null);
     } catch (error) {
       setActionError(
         error instanceof Error
           ? error.message
-          : 'Nie udało się usunąć pracownika ze zmiany.',
+          : 'Nie udało się usunąć pracownika ze zmiany.'
       );
     } finally {
       setBusyShiftId(null);
@@ -302,12 +362,15 @@ export default function Coordinator() {
   return (
     <div className="min-h-screen w-full bg-transparent text-slate-800">
       <div className="w-full space-y-6 pt-3">
+
+        {/* Nagłówek */}
         <header>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-800 md:text-4xl">
             Centrum koordynatora
           </h1>
         </header>
 
+        {/* Panel zakładek */}
         <section className="rounded-3xl border border-white/80 bg-white/85 p-5 shadow-sm backdrop-blur-sm">
           <div className="flex flex-wrap justify-center gap-x-8 gap-y-5">
             <button
@@ -350,6 +413,7 @@ export default function Coordinator() {
             </button>
           </div>
 
+          {/* Filtry zakładki Zmiany */}
           {activeTab === 'changes' && (
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <div className="flex rounded-xl bg-slate-100/80 p-1">
@@ -366,6 +430,7 @@ export default function Coordinator() {
                 >
                   <LayoutGrid size={18} />
                 </button>
+
                 <button
                   type="button"
                   onClick={() => setViewMode('list')}
@@ -409,208 +474,229 @@ export default function Coordinator() {
           )}
         </section>
 
+        {/* Akcje nad listą zmian — układ SS-21 */}
         {activeTab === 'changes' && (
-          <>
-            <div className="flex flex-wrap justify-end gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => void openAssignForm()}
-                className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-5 py-3 font-semibold text-slate-700 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
-              >
-                <UserPlus size={18} strokeWidth={1.8} />
-                Przypisz ręcznie
-              </button>
-              <button
-                type="button"
-                onClick={openPoolForm}
-                className="flex items-center gap-2 rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-slate-700 hover:shadow-md"
-              >
-                <Plus size={18} strokeWidth={2} />
-                Nowa pula
-              </button>
-            </div>
+          <div className="flex flex-wrap justify-end gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => void openAssignForm()}
+              className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-5 py-3 font-semibold text-slate-700 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
+            >
+              <UserPlus size={18} strokeWidth={1.8} />
+              Przypisz ręcznie
+            </button>
 
-            {(actionMessage || actionError) && (
-              <div
-                className={`rounded-2xl border p-4 text-sm ${
-                  actionError
-                    ? 'border-red-100 bg-red-50 text-red-700'
-                    : 'border-blue-100 bg-blue-50 text-blue-700'
-                }`}
-              >
-                {actionError || actionMessage}
+            <button
+              type="button"
+              onClick={openPoolForm}
+              className="flex items-center gap-2 rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-slate-700 hover:shadow-md"
+            >
+              <Plus size={18} strokeWidth={2} />
+              Nowa pula
+            </button>
+          </div>
+        )}
+
+        {(actionMessage || actionError) && (
+          <div
+            className={`rounded-2xl border p-4 text-sm ${
+              actionError
+                ? 'border-red-100 bg-red-50 text-red-700'
+                : 'border-blue-100 bg-blue-50 text-blue-700'
+            }`}
+          >
+            {actionError || actionMessage}
+          </div>
+        )}
+
+        {/* ZAKŁADKA ZMIANY */}
+        {activeTab === 'changes' && (
+          <section
+            className={
+              viewMode === 'grid'
+                ? 'grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3'
+                : 'flex flex-col gap-3'
+            }
+          >
+            {shiftsLoading && (
+              <div className="rounded-3xl border border-white/80 bg-white p-8 text-center shadow-sm">
+                <p className="text-slate-500">Ładowanie grafiku zmian...</p>
               </div>
             )}
 
-            <section
-              className={
-                viewMode === 'grid'
-                  ? 'grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3'
-                  : 'flex flex-col gap-3'
-              }
-            >
-              {shiftsLoading && (
-                <div className="rounded-3xl border border-white/80 bg-white p-8 text-center shadow-sm md:col-span-2 xl:col-span-3">
-                  <p className="text-slate-500">Ładowanie grafiku zmian...</p>
-                </div>
-              )}
+            {!shiftsLoading && shiftsError && (
+              <div className="rounded-3xl border border-red-100 bg-white p-8 text-center shadow-sm">
+                <p className="text-red-600">{shiftsError}</p>
+              </div>
+            )}
 
-              {!shiftsLoading && shiftsError && (
-                <div className="rounded-3xl border border-red-100 bg-white p-8 text-center shadow-sm md:col-span-2 xl:col-span-3">
-                  <p className="text-red-600">{shiftsError}</p>
-                </div>
-              )}
+            {!shiftsLoading &&
+              !shiftsError &&
+              filteredShifts.map((shift) => {
+                const assignedCount = shift.assignedWorkers.length;
+                const isFull = assignedCount >= shift.requiredWorkers;
 
-              {!shiftsLoading &&
-                !shiftsError &&
-                filteredShifts.map((shift) => {
-                  const isFull =
-                    shift.assignedWorkers.length >= shift.requiredWorkers;
-
-                  return (
-                    <article
-                      key={shift.shiftId}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setSelectedShift(shift)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          setSelectedShift(shift);
-                        }
-                      }}
-                      className={
-                        viewMode === 'grid'
-                          ? `relative cursor-pointer rounded-3xl border p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
-                              isFull
-                                ? 'border-emerald-200 bg-emerald-50/70'
-                                : 'border-white/80 bg-white'
-                            }`
-                          : `relative flex cursor-pointer flex-col gap-4 rounded-2xl border p-4 shadow-sm transition hover:shadow-md md:flex-row md:items-center md:justify-between ${
-                              isFull
-                                ? 'border-emerald-200 bg-emerald-50/70'
-                                : 'border-white/80 bg-white'
-                            }`
+                return (
+                  <article
+                    key={shift.shiftId}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (
+                        event.target === event.currentTarget &&
+                        (event.key === 'Enter' || event.key === ' ')
+                      ) {
+                        event.preventDefault();
+                        setSelectedShift(shift);
                       }
-                    >
-                      {viewMode === 'grid' ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleDeleteShift(shift.shiftId);
-                            }}
-                            disabled={busyShiftId === shift.shiftId}
-                            className="absolute right-4 top-4 rounded-xl p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-500 disabled:opacity-50"
-                            title="Usuń zmianę"
-                            aria-label={`Usuń zmianę ${formatShiftDate(shift.startTime)}`}
+                    }}
+                    className={
+                      viewMode === 'grid'
+                        ? `relative cursor-pointer rounded-3xl border p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
+                            isFull
+                              ? 'border-emerald-200 bg-emerald-50/70'
+                              : 'border-white/80 bg-white'
+                          }`
+                        : `flex cursor-pointer flex-col gap-4 rounded-2xl border p-4 shadow-sm transition hover:shadow-md md:flex-row md:items-center md:justify-between ${
+                            isFull
+                              ? 'border-emerald-200 bg-emerald-50/70'
+                              : 'border-white/80 bg-white'
+                          }`
+                    }
+                    onClick={() => setSelectedShift(shift)}
+                  >
+                    {viewMode === 'grid' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handleDeleteShift(shift.shiftId);
+                          }}
+                          disabled={busyShiftId === shift.shiftId}
+                          className="absolute right-4 top-4 rounded-xl p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-500 disabled:opacity-50"
+                          title="Usuń zmianę"
+                          aria-label={`Usuń zmianę ${formatShiftDate(shift.startTime)}`}
+                        >
+                          <Trash2 size={19} strokeWidth={1.8} />
+                        </button>
+
+                        <div className="flex items-center gap-2 text-sm font-semibold text-blue-600">
+                          <CalendarDays size={17} strokeWidth={1.8} />
+                          {formatShiftDate(shift.startTime)}
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-2 text-xl font-bold sm:text-2xl">
+                          <Clock3
+                            size={21}
+                            className="shrink-0 text-slate-400"
+                            strokeWidth={1.8}
+                          />
+                          {formatShiftTime(shift.startTime)} –{' '}
+                          {formatShiftTime(shift.endTime)}
+                        </div>
+
+                        <div className="my-5 border-t border-slate-100" />
+
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="font-semibold text-slate-500">
+                            {shift.description || 'Bez działu'}
+                          </span>
+
+                          <span
+                            className={`rounded-xl px-3 py-1.5 text-sm font-bold ${
+                              isFull
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-blue-50 text-blue-700'
+                            }`}
                           >
-                            <Trash2 size={19} strokeWidth={1.8} />
-                          </button>
+                            {assignedCount} / {shift.requiredWorkers} osób
+                          </span>
+                        </div>
 
-                          <div className="flex items-center gap-2 text-sm font-semibold text-blue-600">
-                            <CalendarDays size={17} strokeWidth={1.8} />
-                            {formatShiftDate(shift.startTime)}
+                        <p className="mt-3 text-sm text-slate-500">
+                          {shift.requiredWorkers - assignedCount > 0
+                            ? `Wolne miejsca: ${shift.requiredWorkers - assignedCount}`
+                            : 'Wszystkie miejsca obsadzone'}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex flex-1 flex-wrap items-center gap-x-8 gap-y-3">
+                          <div className="min-w-[90px]">
+                            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                              Data
+                            </p>
+                            <p className="font-semibold text-slate-800">
+                              {formatShiftDate(shift.startTime)}
+                            </p>
                           </div>
 
-                          <div className="mt-3 flex items-center gap-2 text-xl font-bold sm:text-2xl">
-                            <Clock3 size={21} className="text-slate-400" strokeWidth={1.8} />
-                            {formatShiftTime(shift.startTime)} – {formatShiftTime(shift.endTime)}
+                          <div className="min-w-[125px]">
+                            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                              Godziny
+                            </p>
+                            <p className="font-semibold text-slate-800">
+                              {formatShiftTime(shift.startTime)} –{' '}
+                              {formatShiftTime(shift.endTime)}
+                            </p>
                           </div>
 
-                          <div className="my-5 border-t border-slate-100" />
-
-                          <div className="flex items-center justify-between gap-3">
-                            <span className="font-semibold text-slate-500">
+                          <div className="min-w-[130px]">
+                            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                              Dział
+                            </p>
+                            <p className="font-semibold text-slate-800">
                               {shift.description || 'Bez działu'}
-                            </span>
-                            <span
-                              className={`rounded-xl px-3 py-1.5 text-sm font-bold ${
-                                isFull
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-blue-50 text-blue-700'
+                            </p>
+                          </div>
+
+                          <div>
+                            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                              Obsada
+                            </p>
+                            <p
+                              className={`font-semibold ${
+                                isFull ? 'text-emerald-800' : 'text-blue-700'
                               }`}
                             >
-                              {shift.assignedWorkers.length} / {shift.requiredWorkers} osób
-                            </span>
+                              {assignedCount} / {shift.requiredWorkers} osób
+                            </p>
                           </div>
+                        </div>
 
-                          <p className="mt-3 text-sm text-slate-500">
-                            {shift.requiredWorkers - shift.assignedWorkers.length > 0
-                              ? `Wolne miejsca: ${shift.requiredWorkers - shift.assignedWorkers.length}`
-                              : 'Wszystkie miejsca obsadzone'}
-                          </p>
-                        </>
-                      ) : (
-                        <>
-                          <div className="flex flex-1 flex-wrap items-center gap-x-8 gap-y-3">
-                            <div className="min-w-[90px]">
-                              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                                Data
-                              </p>
-                              <p className="font-semibold text-slate-800">
-                                {formatShiftDate(shift.startTime)}
-                              </p>
-                            </div>
-                            <div className="min-w-[125px]">
-                              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                                Godziny
-                              </p>
-                              <p className="font-semibold text-slate-800">
-                                {formatShiftTime(shift.startTime)} – {formatShiftTime(shift.endTime)}
-                              </p>
-                            </div>
-                            <div className="min-w-[130px]">
-                              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                                Dział
-                              </p>
-                              <p className="font-semibold text-slate-800">
-                                {shift.description || 'Bez działu'}
-                              </p>
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                                Obsada
-                              </p>
-                              <p
-                                className={`font-semibold ${
-                                  isFull ? 'text-emerald-800' : 'text-blue-700'
-                                }`}
-                              >
-                                {shift.assignedWorkers.length} / {shift.requiredWorkers} osób
-                              </p>
-                            </div>
-                          </div>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handleDeleteShift(shift.shiftId);
+                          }}
+                          disabled={busyShiftId === shift.shiftId}
+                          className="self-end rounded-xl p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-500 disabled:opacity-50 md:self-center"
+                          title="Usuń zmianę"
+                          aria-label={`Usuń zmianę ${formatShiftDate(shift.startTime)}`}
+                        >
+                          <Trash2 size={19} strokeWidth={1.8} />
+                        </button>
+                      </>
+                    )}
+                  </article>
+                );
+              })}
 
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleDeleteShift(shift.shiftId);
-                            }}
-                            disabled={busyShiftId === shift.shiftId}
-                            className="self-end rounded-xl p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-500 disabled:opacity-50 md:self-center"
-                            title="Usuń zmianę"
-                            aria-label={`Usuń zmianę ${formatShiftDate(shift.startTime)}`}
-                          >
-                            <Trash2 size={19} strokeWidth={1.8} />
-                          </button>
-                        </>
-                      )}
-                    </article>
-                  );
-                })}
-
-              {!shiftsLoading && !shiftsError && filteredShifts.length === 0 && (
+            {!shiftsLoading &&
+              !shiftsError &&
+              filteredShifts.length === 0 && (
                 <div className="rounded-3xl border border-white/80 bg-white p-8 text-center shadow-sm md:col-span-2 xl:col-span-3">
-                  <p className="text-slate-500">Brak zmian do wyświetlenia.</p>
+                  <p className="text-slate-500">
+                    Brak zmian do wyświetlenia.
+                  </p>
                 </div>
               )}
-            </section>
-          </>
+          </section>
         )}
 
+        {/* ZAKŁADKA PRACOWNICY — prawdziwa baza SS-25 */}
         {activeTab === 'workers' && (
           <StaffDirectory
             month={month}
@@ -621,19 +707,22 @@ export default function Coordinator() {
           />
         )}
 
+        {/* ZAKŁADKA ROZLICZENIA */}
         {activeTab === 'settlements' && <section />}
       </div>
 
+      {/* FORMULARZ NOWEJ PULI */}
       {showPoolForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-3xl border border-white/80 bg-white p-6 shadow-2xl shadow-slate-900/10">
             <div className="mb-5 flex items-center justify-between">
               <div>
-                <h2 className="text-2xl font-bold">Wystaw nową pulę</h2>
+                <h2 className="text-2xl font-bold">Nowa pula zmian</h2>
                 <p className="mt-1 text-sm text-slate-500">
                   Utwórz zmianę i określ liczbę dostępnych miejsc.
                 </p>
               </div>
+
               <button
                 type="button"
                 onClick={() => setShowPoolForm(false)}
@@ -646,28 +735,24 @@ export default function Coordinator() {
 
             <form onSubmit={handleCreatePool} className="space-y-4">
               <div>
-                <label htmlFor="pool-date" className="mb-1 block font-medium">
-                  Data
-                </label>
+                <label className="mb-1 block font-medium">Data</label>
                 <input
-                  id="pool-date"
                   type="date"
                   required
                   value={poolDate}
                   onChange={(event) => setPoolDate(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
                 />
               </div>
 
               <div>
-                <label htmlFor="pool-template" className="mb-1 block font-medium">
+                <label className="mb-1 block font-medium">
                   Szablon zmiany
                 </label>
                 <select
-                  id="pool-template"
                   value={poolTemplate}
                   onChange={(event) => applyTemplate(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
                 >
                   {SHIFT_TEMPLATES.map((template) => (
                     <option key={template.id} value={template.id}>
@@ -679,42 +764,34 @@ export default function Coordinator() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="pool-start" className="mb-1 block font-medium">
-                    Od
-                  </label>
+                  <label className="mb-1 block font-medium">Od</label>
                   <input
-                    id="pool-start"
                     type="time"
                     required
                     value={poolStartTime}
                     onChange={(event) => setPoolStartTime(event.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
                   />
                 </div>
+
                 <div>
-                  <label htmlFor="pool-end" className="mb-1 block font-medium">
-                    Do
-                  </label>
+                  <label className="mb-1 block font-medium">Do</label>
                   <input
-                    id="pool-end"
                     type="time"
                     required
                     value={poolEndTime}
                     onChange={(event) => setPoolEndTime(event.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="pool-department" className="mb-1 block font-medium">
-                  Dział
-                </label>
+                <label className="mb-1 block font-medium">Dział</label>
                 <select
-                  id="pool-department"
                   value={poolDepartment}
                   onChange={(event) => setPoolDepartment(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
                 >
                   {DEPARTMENTS.map((item) => (
                     <option key={item} value={item}>
@@ -725,18 +802,17 @@ export default function Coordinator() {
               </div>
 
               <div>
-                <label htmlFor="pool-spots" className="mb-1 block font-medium">
+                <label className="mb-1 block font-medium">
                   Liczba miejsc
                 </label>
                 <input
-                  id="pool-spots"
                   type="number"
                   min={1}
                   max={100}
                   required
                   value={poolSpots}
                   onChange={(event) => setPoolSpots(Number(event.target.value))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
                 />
               </div>
 
@@ -744,16 +820,17 @@ export default function Coordinator() {
                 <button
                   type="button"
                   onClick={() => setShowPoolForm(false)}
-                  className="rounded-xl border border-slate-200 bg-white px-5 py-3 font-semibold text-slate-600 transition hover:bg-slate-50"
+                  className="rounded-xl border border-slate-200 bg-white px-5 py-3 font-semibold text-slate-600 transition hover:bg-slate-50/70"
                 >
                   Anuluj
                 </button>
+
                 <button
                   type="submit"
                   disabled={savingPool}
-                  className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 disabled:opacity-50"
+                  className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 hover:shadow-md disabled:opacity-50"
                 >
-                  {savingPool ? 'Zapisywanie...' : 'Wystaw pulę'}
+                  {savingPool ? 'Zapisywanie...' : 'Utwórz pulę'}
                 </button>
               </div>
             </form>
@@ -761,6 +838,7 @@ export default function Coordinator() {
         </div>
       )}
 
+      {/* FORMULARZ RĘCZNEGO PRZYPISANIA */}
       {showAssignForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-3xl border border-white/80 bg-white p-6 shadow-2xl shadow-slate-900/10">
@@ -771,6 +849,7 @@ export default function Coordinator() {
                   Wybierz zmianę i dostępnego pracownika.
                 </p>
               </div>
+
               <button
                 type="button"
                 onClick={() => setShowAssignForm(false)}
@@ -782,44 +861,73 @@ export default function Coordinator() {
             </div>
 
             <form onSubmit={handleAssignWorker} className="space-y-4">
-              <div>
-                <label htmlFor="assignment-shift" className="mb-1 block font-medium">
-                  Zmiana
-                </label>
-                <select
-                  id="assignment-shift"
-                  required
-                  value={assignShiftId}
-                  onChange={(event) => setAssignShiftId(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
-                >
-                  <option value="">Wybierz zmianę</option>
-                  {filteredShifts
-                    .filter((shift) => shift.assignedWorkers.length < shift.requiredWorkers)
-                    .map((shift) => (
-                      <option key={shift.shiftId} value={shift.shiftId}>
-                        {formatShiftDate(shift.startTime)} {formatShiftTime(shift.startTime)}–
-                        {formatShiftTime(shift.endTime)} ({shift.description || 'Bez działu'})
-                      </option>
-                    ))}
-                </select>
-              </div>
+              {assignShiftId ? (
+                <div>
+                  <label className="mb-1 block font-medium">
+                    Wybrana zmiana
+                  </label>
+
+                  <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3">
+                    {assignTargetShift ? (
+                      <>
+                        <p className="font-semibold text-slate-800">
+                          {formatShiftDate(assignTargetShift.startTime)}{' '}
+                          {formatShiftTime(assignTargetShift.startTime)} –{' '}
+                          {formatShiftTime(assignTargetShift.endTime)}
+                        </p>
+                        <p className="mt-1 text-sm text-slate-500">
+                          {assignTargetShift.description || 'Bez działu'}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-sm text-slate-500">
+                        Ładowanie danych zmiany...
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="mb-1 block font-medium">Zmiana</label>
+
+                  <select
+                    required
+                    value={assignShiftId}
+                    onChange={(event) => setAssignShiftId(event.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                  >
+                    <option value="">Wybierz zmianę</option>
+
+                    {filteredShifts
+                      .filter(
+                        (shift) =>
+                          shift.assignedWorkers.length < shift.requiredWorkers
+                      )
+                      .map((shift) => (
+                        <option key={shift.shiftId} value={shift.shiftId}>
+                          {formatShiftDate(shift.startTime)}{' '}
+                          {formatShiftTime(shift.startTime)}–
+                          {formatShiftTime(shift.endTime)} (
+                          {shift.description || 'Bez działu'})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
 
               <div>
-                <label htmlFor="assignment-worker" className="mb-1 block font-medium">
-                  Pracownik
-                </label>
+                <label className="mb-1 block font-medium">Pracownik</label>
                 <select
-                  id="assignment-worker"
                   required
                   value={assignWorkerId}
                   onChange={(event) => setAssignWorkerId(event.target.value)}
                   disabled={workersLoading}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50 disabled:opacity-60"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50 disabled:opacity-60"
                 >
                   <option value="">
                     {workersLoading ? 'Ładowanie...' : 'Wybierz pracownika'}
                   </option>
+
                   {workers.map((worker) => (
                     <option key={worker.id} value={worker.id}>
                       {worker.fullName}
@@ -830,7 +938,7 @@ export default function Coordinator() {
 
               {!workersLoading && workers.length === 0 && (
                 <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-700">
-                  Brak dostępnych pracowników do przypisania.
+                  Brak dostępnych pracowników.
                 </p>
               )}
 
@@ -838,14 +946,20 @@ export default function Coordinator() {
                 <button
                   type="button"
                   onClick={() => setShowAssignForm(false)}
-                  className="rounded-xl border border-slate-200 bg-white px-5 py-3 font-semibold text-slate-600 transition hover:bg-slate-50"
+                  className="rounded-xl border border-slate-200 bg-white px-5 py-3 font-semibold text-slate-600 transition hover:bg-slate-50/70"
                 >
                   Anuluj
                 </button>
+
                 <button
                   type="submit"
-                  disabled={assigning || workersLoading || !assignShiftId || !assignWorkerId}
-                  className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 disabled:opacity-50"
+                  disabled={
+                    assigning ||
+                    workersLoading ||
+                    !assignShiftId ||
+                    !assignWorkerId
+                  }
+                  className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 hover:shadow-md disabled:opacity-50"
                 >
                   {assigning ? 'Przypisywanie...' : 'Przypisz'}
                 </button>
@@ -855,11 +969,13 @@ export default function Coordinator() {
         </div>
       )}
 
+      {/* SZCZEGÓŁY ZMIANY */}
       {selectedShift && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-3xl border border-white/80 bg-white p-6 shadow-2xl shadow-slate-900/10">
             <div className="mb-5 flex items-center justify-between">
               <h2 className="text-2xl font-bold">Szczegóły zmiany</h2>
+
               <button
                 type="button"
                 onClick={() => setSelectedShift(null)}
@@ -879,22 +995,28 @@ export default function Coordinator() {
                   {formatShiftTime(selectedShift.endTime)}
                 </p>
               </div>
+
               <div className="rounded-2xl border border-slate-100 bg-white p-4">
                 <p className="text-sm text-slate-500">Dział</p>
                 <p className="font-semibold">
                   {selectedShift.description || 'Bez działu'}
                 </p>
               </div>
+
               <div className="rounded-2xl border border-slate-100 bg-white p-4">
                 <p className="text-sm text-slate-500">Obsada</p>
                 <p className="text-2xl font-bold text-blue-600">
-                  {selectedShift.assignedWorkers.length} / {selectedShift.requiredWorkers}
+                  {selectedShift.assignedWorkers.length} /{' '}
+                  {selectedShift.requiredWorkers}
                 </p>
               </div>
             </div>
 
             <div className="mt-5">
-              <h3 className="mb-3 font-semibold">Przypisani pracownicy</h3>
+              <h3 className="mb-3 font-semibold">
+                Przypisani pracownicy
+              </h3>
+
               {selectedShift.assignedWorkers.length === 0 ? (
                 <p className="text-sm text-slate-500">
                   Nikt nie jest jeszcze przypisany.
@@ -907,10 +1029,14 @@ export default function Coordinator() {
                       className="flex items-center justify-between rounded-xl border border-slate-100 px-4 py-3"
                     >
                       <span className="font-medium">{worker.fullName}</span>
+
                       <button
                         type="button"
                         onClick={() =>
-                          void handleRemoveWorker(selectedShift.shiftId, worker.workerId)
+                          void handleRemoveWorker(
+                            selectedShift.shiftId,
+                            worker.workerId
+                          )
                         }
                         disabled={busyShiftId === selectedShift.shiftId}
                         className="text-sm font-medium text-red-600 hover:text-red-700 disabled:opacity-50"
@@ -931,10 +1057,11 @@ export default function Coordinator() {
               >
                 Przypisz pracownika
               </button>
+
               <button
                 type="button"
                 onClick={() => setSelectedShift(null)}
-                className="rounded-xl border border-slate-200 px-5 py-3 font-semibold text-slate-600 transition hover:bg-slate-50"
+                className="rounded-xl border border-slate-200 px-5 py-3 font-semibold text-slate-600 transition hover:bg-slate-50/70"
               >
                 Zamknij
               </button>

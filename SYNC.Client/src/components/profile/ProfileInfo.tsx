@@ -1,10 +1,10 @@
+
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { UserRound, ChevronDown } from 'lucide-react';
 
 export default function ProfileInfo() {
     const { user } = useAuth();
-    // Dane użytkownika są domyślnie zwinięte i otwierają się po kliknięciu.
     const [expanded, setExpanded] = useState(false);
 
     if (!user) {
@@ -25,10 +25,10 @@ export default function ProfileInfo() {
                     </div>
 
                     <div>
-                        <h2 className="text-sm font-semibold text-slate-800">
+                        <h2 className="text-lg font-semibold text-slate-800">
                             Dane użytkownika
                         </h2>
-                        <p className="text-xs text-slate-500">
+                        <p className="mt-0.5 text-sm text-slate-500">
                             Informacje o Twoim koncie
                         </p>
                     </div>
