@@ -130,10 +130,10 @@ export default function ChangePasswordForm() {
                     </div>
 
                     <div>
-                        <h2 className="text-sm font-semibold text-slate-800">
+                        <h2 className="text-lg font-semibold text-slate-800">
                             Zmiana hasła
                         </h2>
-                        <p className="text-xs text-slate-500">
+                        <p className="mt-0.5 text-sm text-slate-500">
                             Zaktualizuj hasło do swojego konta
                         </p>
                     </div>
