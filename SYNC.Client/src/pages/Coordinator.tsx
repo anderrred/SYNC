@@ -25,6 +25,7 @@ import {
 } from '../api/shifts';
 
 import StaffDirectory from '../components/staff/StaffDirectory';
+import SettlementsTab from '../components/settlements/SettlementsTab';
 
 type Tab = 'changes' | 'workers' | 'settlements';
 type ViewMode = 'grid' | 'list';
@@ -708,7 +709,7 @@ async function openAssignForm(shiftId?: number) {
         )}
 
         {/* ZAKŁADKA ROZLICZENIA */}
-        {activeTab === 'settlements' && <section />}
+        {activeTab === 'settlements' && <SettlementsTab />}
       </div>
 
       {/* FORMULARZ NOWEJ PULI */}
