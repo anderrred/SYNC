@@ -11,10 +11,14 @@ import {
   List,
 } from 'lucide-react';
 
+import { useAuth } from '../../context/AuthContext';
+import { useMarketplace } from '../../context/MarketplaceContext';
+
 type ViewMode = 'timeline' | 'list' | 'grid';
 
 interface ScheduleShift {
   id: string;
+  assignedUserId: string;
   startTime: Date;
   endTime: Date;
   department: string;
@@ -61,7 +65,7 @@ function sameDay(first: Date, second: Date) {
   );
 }
 
-function createMockShifts(): ScheduleShift[] {
+function createMockShifts(userId: string): ScheduleShift[] {
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth();
@@ -84,6 +88,7 @@ function createMockShifts(): ScheduleShift[] {
     .filter((template) => template.day <= daysInMonth)
     .map((template, index) => ({
       id: `mock-shift-${index + 1}`,
+      assignedUserId: userId,
       startTime: new Date(year, month, template.day, template.start, 0),
       endTime: new Date(year, month, template.day, template.end, 0),
       department: template.department,
@@ -124,6 +129,9 @@ function getShiftColors(color: string) {
 }
 
 export default function ShiftsPage() {
+  const { user } = useAuth();
+  const { publishOffer, isPublished } = useMarketplace();
+
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('timeline');
 
@@ -131,7 +139,10 @@ export default function ShiftsPage() {
   const weekStart = startOfWeek(selectedDate);
   const weekEnd = addDays(weekStart, 6);
 
-  const shifts = useMemo(() => createMockShifts(), []);
+  const shifts = useMemo(
+    () => createMockShifts(user?.id ?? ''),
+    [user?.id],
+  );
 
   const weekShifts = shifts.filter(
     (shift) =>
@@ -169,10 +180,45 @@ export default function ShiftsPage() {
     setSelectedDate(new Date());
   }
 
+  function handlePublishShift(shift: ScheduleShift) {
+    if (!user || isPublished(shift.id)) {
+      return;
+    }
+
+    publishOffer({
+      id: `offer-${shift.id}`,
+      shiftId: shift.id,
+      ownerId: user.id,
+      owner: user,
+      startTime: shift.startTime.toISOString(),
+      endTime: shift.endTime.toISOString(),
+      department: shift.department,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  function renderPublishButton(shift: ScheduleShift) {
+    const published = isPublished(shift.id);
+
+    return (
+      <button
+        type="button"
+        disabled={published || !user}
+        onClick={() => handlePublishShift(shift)}
+        className={`rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+          published
+            ? 'cursor-not-allowed bg-green-50 text-green-700'
+            : 'bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50'
+        }`}
+      >
+        {published ? 'Wystawiono na giełdę' : 'Wystaw na giełdę'}
+      </button>
+    );
+  }
+
   return (
     <div className="min-h-full">
       <section className="overflow-hidden rounded-[28px] border border-blue-100 bg-white text-slate-800 shadow-xl shadow-blue-900/5">
-        {/* Nagłówek */}
         <div className="flex flex-col gap-6 p-5 sm:p-7 lg:p-8">
           <div className="flex flex-col justify-between gap-5 xl:flex-row xl:items-center">
             <div>
@@ -183,7 +229,6 @@ export default function ShiftsPage() {
                 </h1>
               </div>
 
-              {/* Liczba zmian */}
               <div className="mt-8 flex flex-wrap gap-2">
                 <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
                   {weekShifts.length} zmian w tym tygodniu
@@ -195,7 +240,6 @@ export default function ShiftsPage() {
               </div>
             </div>
 
-            {/* Przełączanie widoku i nawigacja */}
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex rounded-full border border-blue-100 bg-blue-50 p-1">
                 <button
@@ -275,7 +319,6 @@ export default function ShiftsPage() {
             </div>
           </div>
 
-          {/* Najbliższa zmiana */}
           <div className="rounded-[24px] border border-blue-200 bg-gradient-to-r from-blue-50 to-sky-50 p-5 sm:p-6">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-blue-700">
               <Clock3 size={16} />
@@ -310,7 +353,6 @@ export default function ShiftsPage() {
           </div>
         </div>
 
-        {/* Zawartość harmonogramu */}
         <div className="border-t border-blue-100 p-4 sm:p-7">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -331,7 +373,6 @@ export default function ShiftsPage() {
             </div>
           </div>
 
-          {/* Widok osi czasu */}
           {viewMode === 'timeline' && (
             <div className="overflow-x-auto rounded-2xl border border-blue-100">
               <div className="min-w-[650px]">
@@ -416,6 +457,9 @@ export default function ShiftsPage() {
                                   <span className="mt-1 block text-[10px] opacity-80">
                                     {formatTime(shift.startTime)} – {formatTime(shift.endTime)}
                                   </span>
+                                  <div className="mt-2">
+                                    {renderPublishButton(shift)}
+                                  </div>
                                 </div>
                               );
                             })}
@@ -429,7 +473,6 @@ export default function ShiftsPage() {
             </div>
           )}
 
-          {/* Widok listy */}
           {viewMode === 'list' && (
             <div className="space-y-3">
               {weekShifts.length === 0 ? (
@@ -451,9 +494,12 @@ export default function ShiftsPage() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 text-sm font-semibold text-blue-700">
-                      <Clock3 size={17} />
-                      {formatTime(shift.startTime)} – {formatTime(shift.endTime)}
+                    <div className="flex flex-col gap-3 sm:items-end">
+                      <div className="flex items-center gap-2 text-sm font-semibold text-blue-700">
+                        <Clock3 size={17} />
+                        {formatTime(shift.startTime)} – {formatTime(shift.endTime)}
+                      </div>
+                      {renderPublishButton(shift)}
                     </div>
                   </div>
                 ))
@@ -461,7 +507,6 @@ export default function ShiftsPage() {
             </div>
           )}
 
-          {/* Widok kart */}
           {viewMode === 'grid' && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {weekShifts.length === 0 ? (
@@ -489,6 +534,10 @@ export default function ShiftsPage() {
                       <Clock3 size={16} />
                       {formatTime(shift.startTime)} – {formatTime(shift.endTime)}
                     </div>
+
+                    <div className="mt-4">
+                      {renderPublishButton(shift)}
+                    </div>
                   </div>
                 ))
               )}
@@ -496,7 +545,6 @@ export default function ShiftsPage() {
           )}
         </div>
 
-        {/* Podsumowanie miesiąca */}
         <div className="border-t border-blue-100 bg-blue-50/50 p-5 sm:p-7">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>

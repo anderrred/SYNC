@@ -5,6 +5,7 @@ import {
   CalendarDays,
   UserRound,
   LayoutDashboard,
+  ArrowLeftRight,
 } from 'lucide-react';
 
 import { useAuth } from '../../context/AuthContext';
@@ -42,6 +43,12 @@ const links = [
     path: '/command-center',
     roles: STAFF_ROLES,
     icon: LayoutDashboard,
+  },
+  {
+    label: 'Giełda',
+    path: '/marketplace',
+    roles: ALL_ROLES,
+    icon: ArrowLeftRight,
   },
 ];
 
