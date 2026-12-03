@@ -17,6 +17,7 @@ import {
 } from '../../mocks/settlementsMocks';
 
 import { exportSettlementStatistics } from '../../api/settlements';
+import { useNotification } from '../../context/NotificationContext';
 
 const months = [
     'Styczeń', 'Luty', 'Marzec', 'Kwiecień',
@@ -45,6 +46,7 @@ function formatHours(hours: number): string {
 
 export default function SettlementsTab() {
     const now = new Date();
+    const { showSuccess, showError } = useNotification();
 
     const [month, setMonth] = useState(String(now.getMonth()));
     const [year, setYear] = useState(String(now.getFullYear()));
@@ -116,9 +118,11 @@ export default function SettlementsTab() {
     async function handleExcelExport() {
         try {
             await exportSettlementStatistics(filteredShifts, month, year);
+
+            showSuccess('Plik Excel został wygenerowany i pobrany.');
         } catch (error) {
             console.error('Błąd eksportu Excel:', error);
-            window.alert('Nie udało się wygenerować pliku Excel.');
+            showError('Nie udało się wygenerować pliku Excel.');
         }
     }
 
@@ -138,6 +142,8 @@ export default function SettlementsTab() {
 
         setSelectedShift(null);
         setEditedShift(null);
+
+        showSuccess('Korekta godzin została zapisana.');
     }
 
     function updateAttendance(value: AttendanceStatus) {

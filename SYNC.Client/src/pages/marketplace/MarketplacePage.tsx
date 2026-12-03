@@ -9,11 +9,11 @@ import {
   MapPin,
   UserRound,
   X,
-  CheckCircle2,
   Inbox,
 } from 'lucide-react';
 
 import { useMarketplace } from '../../context/MarketplaceContext';
+import { useNotification } from '../../context/NotificationContext';
 import type { MarketplaceOffer } from '../../types/marketplace';
 
 type ViewMode = 'grid' | 'list';
@@ -40,20 +40,21 @@ function formatTime(value: string) {
 
 export default function MarketplacePage() {
   const { offers, removeOffer } = useMarketplace();
+  const { showSuccess, showError } = useNotification();
 
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [selectedOffer, setSelectedOffer] =
     useState<MarketplaceOffer | null>(null);
-  const [successMessage, setSuccessMessage] = useState('');
 
   function takeOverOffer(offer: MarketplaceOffer) {
-    removeOffer(offer.id);
-    setSelectedOffer(null);
-    setSuccessMessage('Zmiana została przejęta pomyślnie.');
-
-    window.setTimeout(() => {
-      setSuccessMessage('');
-    }, 4000);
+    try {
+      removeOffer(offer.id);
+      setSelectedOffer(null);
+      showSuccess('Zmiana została przejęta pomyślnie.');
+    } catch (error) {
+      console.error('Błąd podczas przejmowania zmiany:', error);
+      showError('Nie udało się przejąć zmiany. Spróbuj ponownie.');
+    }
   }
 
   return (
@@ -113,14 +114,6 @@ export default function MarketplacePage() {
           </div>
         </div>
       </section>
-
-      {/* Komunikat o przejęciu zmiany */}
-      {successMessage && (
-        <div className="flex items-center gap-3 rounded-2xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-800">
-          <CheckCircle2 size={20} className="shrink-0" />
-          {successMessage}
-        </div>
-      )}
 
       {/* Lista ofert */}
       {offers.length === 0 ? (
