@@ -20,6 +20,7 @@ import {
   updateStaff,
   type StaffMember,
 } from '../../api/employees';
+import { useNotification } from '../../context/NotificationContext';
 
 interface StaffDirectoryProps {
   month: string;
@@ -46,10 +47,11 @@ export default function StaffDirectory({
   year,
   showHeader = true,
 }: StaffDirectoryProps) {
+  const { showSuccess, showError } = useNotification();
+
   const [employees, setEmployees] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
   const [search, setSearch] = useState('');
 
   const [showForm, setShowForm] = useState(false);
@@ -137,12 +139,11 @@ export default function StaffDirectory({
             password,
           });
 
-      setMessage(result);
       setShowForm(false);
-
+      showSuccess(result);
       await loadStaff();
     } catch (err) {
-      setError(
+      showError(
         err instanceof Error
           ? err.message
           : 'Nie udało się zapisać pracownika.'
@@ -162,10 +163,10 @@ export default function StaffDirectory({
     try {
       const result = await deleteStaff(employee.id);
 
-      setMessage(result);
+      showSuccess(result);
       await loadStaff();
     } catch (err) {
-      setError(
+      showError(
         err instanceof Error
           ? err.message
           : 'Nie udało się usunąć pracownika.'
@@ -178,7 +179,6 @@ export default function StaffDirectory({
 
     setImporting(true);
     setError('');
-    setMessage('');
 
     try {
       const result = await importStaff(file);
@@ -188,15 +188,21 @@ export default function StaffDirectory({
           ? ` ${result.errors.slice(0, 5).join(' ')}`
           : '';
 
-      setMessage(
-        `Import zakończony: dodano ${result.successful}, błędów ${result.failed}.${details}`
-      );
+      if (result.failed > 0) {
+        showError(
+          `Import zakończony: dodano ${result.successful}, błędów ${result.failed}.${details}`
+        );
+      } else {
+        showSuccess(
+          `Import zakończony pomyślnie: dodano ${result.successful} pracowników.`
+        );
+      }
 
       if (result.successful > 0) {
         await loadStaff();
       }
     } catch (err) {
-      setError(
+      showError(
         err instanceof Error
           ? err.message
           : 'Nie udało się zaimportować pliku.'
@@ -251,13 +257,7 @@ export default function StaffDirectory({
         </div>
       </div>
 
-      {message && (
-        <div className="rounded-2xl border border-blue-100 bg-blue-50/80 p-4 text-sm text-blue-700">
-          {message}
-        </div>
-      )}
-
-      {error && !showForm && (
+      {error && (
         <div className="rounded-2xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
           {error}
         </div>
@@ -445,10 +445,6 @@ export default function StaffDirectory({
                 <X size={20} />
               </button>
             </div>
-
-            {error && (
-              <p className="mb-4 text-sm text-red-600">{error}</p>
-            )}
 
             <form onSubmit={handleSave} className="space-y-4">
               <div>

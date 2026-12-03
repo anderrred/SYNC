@@ -26,6 +26,7 @@ import {
 
 import StaffDirectory from '../components/staff/StaffDirectory';
 import SettlementsTab from '../components/settlements/SettlementsTab';
+import { useNotification } from '../context/NotificationContext';
 
 type Tab = 'changes' | 'workers' | 'settlements';
 type ViewMode = 'grid' | 'list';
@@ -93,6 +94,7 @@ function buildShiftRange(date: string, startTime: string, endTime: string) {
 
 export default function Coordinator() {
   const now = new Date();
+  const { showSuccess, showError } = useNotification();
 
   const [activeTab, setActiveTab] = useState<Tab>('changes');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -104,9 +106,6 @@ export default function Coordinator() {
   const [shifts, setShifts] = useState<ShiftPool[]>([]);
   const [shiftsLoading, setShiftsLoading] = useState(true);
   const [shiftsError, setShiftsError] = useState('');
-
-  const [actionMessage, setActionMessage] = useState('');
-  const [actionError, setActionError] = useState('');
 
   // Formularze i szczegóły
   const [showPoolForm, setShowPoolForm] = useState(false);
@@ -180,9 +179,10 @@ export default function Coordinator() {
         ),
     [shifts, month, year]
   );
+
   const assignTargetShift = shifts.find(
     (shift) => shift.shiftId === Number(assignShiftId)
-);
+  );
 
   function applyTemplate(templateId: string) {
     const template = SHIFT_TEMPLATES.find((item) => item.id === templateId);
@@ -196,7 +196,6 @@ export default function Coordinator() {
   }
 
   function openPoolForm() {
-    setActionError('');
     setPoolDate(toLocalDateValue(new Date()));
     applyTemplate(SHIFT_TEMPLATES[1].id);
     setPoolDepartment(DEPARTMENTS[0]);
@@ -204,10 +203,7 @@ export default function Coordinator() {
     setShowPoolForm(true);
   }
 
-
-async function openAssignForm(shiftId?: number) {
-    setActionError('');
-
+  async function openAssignForm(shiftId?: number) {
     // Zamknij szczegóły zmiany przed otwarciem formularza
     setSelectedShift(null);
 
@@ -217,26 +213,23 @@ async function openAssignForm(shiftId?: number) {
     setWorkersLoading(true);
 
     try {
-        const data = await getWorkersForAssignment();
-        setWorkers(data);
+      const data = await getWorkersForAssignment();
+      setWorkers(data);
     } catch (error) {
-        setActionError(
-            error instanceof Error
-                ? error.message
-                : 'Nie udało się pobrać listy pracowników.'
-        );
+      showError(
+        error instanceof Error
+          ? error.message
+          : 'Nie udało się pobrać listy pracowników.'
+      );
     } finally {
-        setWorkersLoading(false);
+      setWorkersLoading(false);
     }
-}
-
+  }
 
   async function handleCreatePool(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     setSavingPool(true);
-    setActionError('');
-    setActionMessage('');
 
     try {
       const { start, end } = buildShiftRange(
@@ -252,7 +245,7 @@ async function openAssignForm(shiftId?: number) {
         spots: Number(poolSpots),
       });
 
-      setActionMessage(message);
+      showSuccess(message || 'Pula zmian została utworzona pomyślnie.');
       setShowPoolForm(false);
 
       setMonth(poolDate.split('-')[1]);
@@ -260,7 +253,7 @@ async function openAssignForm(shiftId?: number) {
 
       await loadShifts();
     } catch (error) {
-      setActionError(
+      showError(
         error instanceof Error
           ? error.message
           : 'Nie udało się utworzyć puli zmian.'
@@ -276,8 +269,6 @@ async function openAssignForm(shiftId?: number) {
     if (!assignShiftId || !assignWorkerId) return;
 
     setAssigning(true);
-    setActionError('');
-    setActionMessage('');
 
     try {
       const shiftId = Number(assignShiftId);
@@ -287,13 +278,14 @@ async function openAssignForm(shiftId?: number) {
         Number(assignWorkerId)
       );
 
-      setActionMessage(message);
+      showSuccess(message || 'Pracownik został przypisany do zmiany.');
       setShowAssignForm(false);
+
       const refreshed = await getAllShifts();
       setShifts(refreshed);
       setSelectedShift(null);
     } catch (error) {
-      setActionError(
+      showError(
         error instanceof Error
           ? error.message
           : 'Nie udało się przypisać pracownika.'
@@ -307,13 +299,11 @@ async function openAssignForm(shiftId?: number) {
     if (!window.confirm('Czy na pewno usunąć tę zmianę?')) return;
 
     setBusyShiftId(shiftId);
-    setActionError('');
-    setActionMessage('');
 
     try {
       const message = await deleteShift(shiftId);
 
-      setActionMessage(message);
+      showSuccess(message || 'Zmiana została usunięta.');
 
       setSelectedShift((current) =>
         current?.shiftId === shiftId ? null : current
@@ -321,7 +311,7 @@ async function openAssignForm(shiftId?: number) {
 
       await loadShifts();
     } catch (error) {
-      setActionError(
+      showError(
         error instanceof Error
           ? error.message
           : 'Nie udało się usunąć zmiany.'
@@ -333,13 +323,11 @@ async function openAssignForm(shiftId?: number) {
 
   async function handleRemoveWorker(shiftId: number, workerId: number) {
     setBusyShiftId(shiftId);
-    setActionError('');
-    setActionMessage('');
 
     try {
       const message = await removeWorkerFromShift(shiftId, workerId);
 
-      setActionMessage(message);
+      showSuccess(message || 'Pracownik został usunięty ze zmiany.');
 
       const refreshed = await getAllShifts();
       setShifts(refreshed);
@@ -350,7 +338,7 @@ async function openAssignForm(shiftId?: number) {
 
       setSelectedShift(updated ?? null);
     } catch (error) {
-      setActionError(
+      showError(
         error instanceof Error
           ? error.message
           : 'Nie udało się usunąć pracownika ze zmiany.'
@@ -495,18 +483,6 @@ async function openAssignForm(shiftId?: number) {
               <Plus size={18} strokeWidth={2} />
               Nowa pula
             </button>
-          </div>
-        )}
-
-        {(actionMessage || actionError) && (
-          <div
-            className={`rounded-2xl border p-4 text-sm ${
-              actionError
-                ? 'border-red-100 bg-red-50 text-red-700'
-                : 'border-blue-100 bg-blue-50 text-blue-700'
-            }`}
-          >
-            {actionError || actionMessage}
           </div>
         )}
 
