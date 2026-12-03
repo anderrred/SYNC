@@ -1,5 +1,5 @@
 
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
     CalendarDays,
     Clock3,
@@ -7,6 +7,7 @@ import {
     ChevronDown,
     ChevronUp,
     Save,
+    FileSpreadsheet,
 } from 'lucide-react';
 
 import {
@@ -14,6 +15,8 @@ import {
     type SettlementShift,
     type AttendanceStatus,
 } from '../../mocks/settlementsMocks';
+
+import { exportSettlementStatistics } from '../../api/settlements';
 
 const months = [
     'Styczeń', 'Luty', 'Marzec', 'Kwiecień',
@@ -52,7 +55,6 @@ export default function SettlementsTab() {
 
     const [expandedEmployee, setExpandedEmployee] = useState<number | null>(null);
     const [selectedShift, setSelectedShift] = useState<number | null>(null);
-
     const [editedShift, setEditedShift] = useState<SettlementShift | null>(null);
 
     const filteredShifts = useMemo(
@@ -110,6 +112,15 @@ export default function SettlementsTab() {
         (sum, employee) => sum + employee.actualHours,
         0
     );
+
+    async function handleExcelExport() {
+        try {
+            await exportSettlementStatistics(filteredShifts, month, year);
+        } catch (error) {
+            console.error('Błąd eksportu Excel:', error);
+            window.alert('Nie udało się wygenerować pliku Excel.');
+        }
+    }
 
     function openShift(shift: SettlementShift) {
         setSelectedShift(shift.id);
@@ -170,51 +181,44 @@ export default function SettlementsTab() {
 
     return (
         <div className="space-y-6">
-            {/* Nagłówek i filtry */}
-            <section className="rounded-3xl border border-blue-100 bg-white p-5 shadow-sm sm:p-6">
-                <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-                    <div className="flex items-center gap-3">
-                        <div className="rounded-xl bg-blue-50 p-3 text-blue-600">
-                            <CalendarDays size={22} />
-                        </div>
+            {/* Filtry i eksport */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                    <select
+                        value={month}
+                        onChange={(event) => setMonth(event.target.value)}
+                        className="rounded-xl border border-blue-100 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition-colors hover:border-blue-300 focus:border-blue-400"
+                    >
+                        {months.map((item, index) => (
+                            <option key={item} value={String(index)}>
+                                {item}
+                            </option>
+                        ))}
+                    </select>
 
-                        <div>
-                            <h2 className="text-lg font-semibold text-slate-800">
-                                Rozliczenia pracowników
-                            </h2>
-                            <p className="mt-1 text-sm text-slate-500">
-                                Zestawienie czasu pracy i obecności
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-3">
-                        <select
-                            value={month}
-                            onChange={(event) => setMonth(event.target.value)}
-                            className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-sm text-slate-700 outline-none transition-colors hover:border-blue-300 focus:border-blue-400"
-                        >
-                            {months.map((item, index) => (
-                                <option key={item} value={String(index)}>
-                                    {item}
-                                </option>
-                            ))}
-                        </select>
-
-                        <select
-                            value={year}
-                            onChange={(event) => setYear(event.target.value)}
-                            className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-sm text-slate-700 outline-none transition-colors hover:border-blue-300 focus:border-blue-400"
-                        >
-                            {years.map((item) => (
-                                <option key={item} value={item}>
-                                    {item}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
+                    <select
+                        value={year}
+                        onChange={(event) => setYear(event.target.value)}
+                        className="rounded-xl border border-blue-100 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition-colors hover:border-blue-300 focus:border-blue-400"
+                    >
+                        {years.map((item) => (
+                            <option key={item} value={item}>
+                                {item}
+                            </option>
+                        ))}
+                    </select>
                 </div>
-            </section>
+
+                <button
+                    type="button"
+                    onClick={handleExcelExport}
+                    disabled={filteredShifts.length === 0}
+                    className="flex items-center gap-2 rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-slate-700 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                    <FileSpreadsheet size={18} />
+                    Pobierz Excel
+                </button>
+            </div>
 
             {/* Statystyki */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -282,11 +286,8 @@ export default function SettlementsTab() {
 
                             <tbody>
                                 {employees.map((employee) => (
-                                    <>
-                                        <tr
-                                            key={employee.id}
-                                            className="border-b border-slate-100 transition-colors hover:bg-blue-50/50"
-                                        >
+                                    <Fragment key={employee.id}>
+                                        <tr className="border-b border-slate-100 transition-colors hover:bg-blue-50/50">
                                             <td className="px-4 py-4 font-semibold text-slate-800">
                                                 {employee.name}
                                             </td>
@@ -301,6 +302,7 @@ export default function SettlementsTab() {
                                             </td>
                                             <td className="px-4 py-4">
                                                 <button
+                                                    type="button"
                                                     onClick={() =>
                                                         setExpandedEmployee(
                                                             expandedEmployee === employee.id
@@ -321,7 +323,7 @@ export default function SettlementsTab() {
                                         </tr>
 
                                         {expandedEmployee === employee.id && (
-                                            <tr key={`${employee.id}-details`}>
+                                            <tr>
                                                 <td colSpan={5} className="bg-blue-50/40 p-4">
                                                     <div className="space-y-3">
                                                         {employee.employeeShifts.map((shift) => (
@@ -359,6 +361,7 @@ export default function SettlementsTab() {
                                                                     </span>
 
                                                                     <button
+                                                                        type="button"
                                                                         onClick={() => openShift(shift)}
                                                                         className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
                                                                     >
@@ -371,7 +374,7 @@ export default function SettlementsTab() {
                                                 </td>
                                             </tr>
                                         )}
-                                    </>
+                                    </Fragment>
                                 ))}
                             </tbody>
                         </table>
@@ -394,6 +397,7 @@ export default function SettlementsTab() {
                             </div>
 
                             <button
+                                type="button"
                                 onClick={() => {
                                     setSelectedShift(null);
                                     setEditedShift(null);
@@ -474,6 +478,7 @@ export default function SettlementsTab() {
 
                             <div className="flex justify-end gap-3 pt-2">
                                 <button
+                                    type="button"
                                     onClick={() => {
                                         setSelectedShift(null);
                                         setEditedShift(null);
@@ -484,6 +489,7 @@ export default function SettlementsTab() {
                                 </button>
 
                                 <button
+                                    type="button"
                                     onClick={saveShift}
                                     className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700"
                                 >

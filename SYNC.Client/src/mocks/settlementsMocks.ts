@@ -1,6 +1,8 @@
 
 export type AttendanceStatus = 'Present' | 'Absent' | 'Pending';
 
+export type SettlementStatus = 'Pending' | 'Approved' | 'Exported';
+
 export interface SettlementShift {
     id: number;
     employeeId: number;
@@ -11,6 +13,7 @@ export interface SettlementShift {
     actualStart: string;
     actualEnd: string;
     attendance: AttendanceStatus;
+    settlementStatus: SettlementStatus;
 }
 
 export const mockSettlementShifts: SettlementShift[] = [
@@ -24,6 +27,7 @@ export const mockSettlementShifts: SettlementShift[] = [
         actualStart: '06:00',
         actualEnd: '14:00',
         attendance: 'Present',
+        settlementStatus: 'Approved',
     },
     {
         id: 2,
@@ -35,6 +39,7 @@ export const mockSettlementShifts: SettlementShift[] = [
         actualStart: '14:15',
         actualEnd: '22:00',
         attendance: 'Present',
+        settlementStatus: 'Approved',
     },
     {
         id: 3,
@@ -46,6 +51,7 @@ export const mockSettlementShifts: SettlementShift[] = [
         actualStart: '06:00',
         actualEnd: '14:00',
         attendance: 'Present',
+        settlementStatus: 'Approved',
     },
     {
         id: 4,
@@ -57,6 +63,7 @@ export const mockSettlementShifts: SettlementShift[] = [
         actualStart: '14:00',
         actualEnd: '22:00',
         attendance: 'Pending',
+        settlementStatus: 'Pending',
     },
     {
         id: 5,
@@ -68,6 +75,7 @@ export const mockSettlementShifts: SettlementShift[] = [
         actualStart: '06:00',
         actualEnd: '13:30',
         attendance: 'Present',
+        settlementStatus: 'Approved',
     },
     {
         id: 6,
@@ -79,5 +87,6 @@ export const mockSettlementShifts: SettlementShift[] = [
         actualStart: '',
         actualEnd: '',
         attendance: 'Absent',
+        settlementStatus: 'Pending',
     },
 ];
