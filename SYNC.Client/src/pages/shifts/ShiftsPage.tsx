@@ -1,5 +1,5 @@
 
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Activity,
   CalendarDays,
@@ -11,6 +11,7 @@ import {
   List,
 } from 'lucide-react';
 
+import { getMyShifts, type MyShift } from '../../api/shifts';
 import { useAuth } from '../../context/AuthContext';
 import { useMarketplace } from '../../context/MarketplaceContext';
 
@@ -65,35 +66,39 @@ function sameDay(first: Date, second: Date) {
   );
 }
 
-function createMockShifts(userId: string): ScheduleShift[] {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
+const EMPTY_WEEK_MESSAGE = 'Brak zaplanowanych zmian w tym tygodniu.';
 
-  const templates = [
-    { day: 3, start: 6, end: 14, department: 'Produkcja', color: 'blue' },
-    { day: 5, start: 14, end: 22, department: 'Magazyn', color: 'sky' },
-    { day: 8, start: 6, end: 14, department: 'Produkcja', color: 'blue' },
-    { day: 11, start: 10, end: 18, department: 'Pakowanie', color: 'cyan' },
-    { day: 15, start: 14, end: 22, department: 'Magazyn', color: 'sky' },
-    { day: 18, start: 6, end: 14, department: 'Produkcja', color: 'blue' },
-    { day: 22, start: 10, end: 18, department: 'Pakowanie', color: 'cyan' },
-    { day: 25, start: 14, end: 22, department: 'Magazyn', color: 'sky' },
-    { day: 28, start: 6, end: 14, department: 'Produkcja', color: 'blue' },
-  ];
+function colorForDepartment(description: string) {
+  const key = description.toLowerCase();
+  if (key.includes('magazyn')) return 'sky';
+  if (key.includes('pakow')) return 'cyan';
+  if (key.includes('produk')) return 'blue';
 
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const palette = ['blue', 'sky', 'cyan'];
+  let hash = 0;
+  for (const char of description) {
+    hash = (hash + char.charCodeAt(0)) % palette.length;
+  }
+  return palette[hash];
+}
 
-  return templates
-    .filter((template) => template.day <= daysInMonth)
-    .map((template, index) => ({
-      id: `mock-shift-${index + 1}`,
-      assignedUserId: userId,
-      startTime: new Date(year, month, template.day, template.start, 0),
-      endTime: new Date(year, month, template.day, template.end, 0),
-      department: template.department,
-      color: template.color,
-    }));
+function mapMyShift(shift: MyShift, userId: string): ScheduleShift | null {
+  const startTime = new Date(shift.startTime);
+  const endTime = new Date(shift.endTime);
+  if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
+    return null;
+  }
+
+  const department = shift.description?.trim() || 'Zmiana';
+
+  return {
+    id: String(shift.shiftId),
+    assignedUserId: userId,
+    startTime,
+    endTime,
+    department,
+    color: colorForDepartment(department),
+  };
 }
 
 function formatTime(date: Date) {
@@ -134,15 +139,46 @@ export default function ShiftsPage() {
 
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('timeline');
+  const [shifts, setShifts] = useState<ScheduleShift[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const today = new Date();
   const weekStart = startOfWeek(selectedDate);
   const weekEnd = addDays(weekStart, 6);
 
-  const shifts = useMemo(
-    () => createMockShifts(user?.id ?? ''),
-    [user?.id],
-  );
+  useEffect(() => {
+    let cancelled = false;
+
+    setLoading(true);
+    setError('');
+
+    getMyShifts()
+      .then((data) => {
+        if (cancelled) return;
+        setShifts(
+          data
+            .map((shift) => mapMyShift(shift, user?.id ?? ''))
+            .filter((shift): shift is ScheduleShift => shift !== null),
+        );
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setShifts([]);
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się pobrać harmonogramu.',
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   const weekShifts = shifts.filter(
     (shift) =>
@@ -231,11 +267,11 @@ export default function ShiftsPage() {
 
               <div className="mt-8 flex flex-wrap gap-2">
                 <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
-                  {weekShifts.length} zmian w tym tygodniu
+                  {loading || error ? '…' : weekShifts.length} zmian w tym tygodniu
                 </span>
 
                 <span className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-700">
-                  {currentMonthShifts.length} w tym miesiącu
+                  {loading || error ? '…' : currentMonthShifts.length} w tym miesiącu
                 </span>
               </div>
             </div>
@@ -285,7 +321,7 @@ export default function ShiftsPage() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex max-w-full flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => changeWeek(-1)}
@@ -295,7 +331,7 @@ export default function ShiftsPage() {
                   <ChevronLeft size={20} />
                 </button>
 
-                <span className="min-w-[130px] text-center text-sm font-semibold text-slate-700 sm:min-w-[155px]">
+                <span className="min-w-0 max-w-[11rem] text-center text-xs font-semibold text-slate-700 sm:min-w-[155px] sm:max-w-none sm:text-sm">
                   {getWeekLabel(weekStart, weekEnd)}
                 </span>
 
@@ -325,7 +361,15 @@ export default function ShiftsPage() {
               Najbliższa zmiana
             </div>
 
-            {nextShift ? (
+            {loading ? (
+              <p className="mt-3 text-lg font-semibold text-slate-600">
+                Ładowanie harmonogramu...
+              </p>
+            ) : error ? (
+              <p className="mt-3 text-lg font-semibold text-red-700">
+                Nie udało się odczytać zmian
+              </p>
+            ) : nextShift ? (
               <div className="mt-3 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                 <div>
                   <p className="text-xl font-bold text-slate-800">
@@ -354,6 +398,20 @@ export default function ShiftsPage() {
         </div>
 
         <div className="border-t border-blue-100 p-4 sm:p-7">
+          {loading && (
+            <p className="rounded-2xl border border-blue-100 bg-blue-50 p-8 text-center text-sm text-slate-500">
+              Ładowanie harmonogramu...
+            </p>
+          )}
+
+          {!loading && error && (
+            <p className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center text-sm text-red-700">
+              {error}
+            </p>
+          )}
+
+          {!loading && !error && (
+          <>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-bold text-slate-800">
@@ -372,6 +430,12 @@ export default function ShiftsPage() {
               {weekShifts.length} zaplanowanych zmian
             </div>
           </div>
+
+          {weekShifts.length === 0 && (
+            <p className="mb-4 rounded-2xl border border-blue-100 bg-blue-50 p-8 text-center text-sm text-slate-500">
+              {EMPTY_WEEK_MESSAGE}
+            </p>
+          )}
 
           {viewMode === 'timeline' && (
             <div className="overflow-x-auto rounded-2xl border border-blue-100">
@@ -475,11 +539,7 @@ export default function ShiftsPage() {
 
           {viewMode === 'list' && (
             <div className="space-y-3">
-              {weekShifts.length === 0 ? (
-                <div className="rounded-2xl border border-blue-100 bg-blue-50 p-8 text-center text-sm text-slate-500">
-                  Brak zmian w wybranym tygodniu.
-                </div>
-              ) : (
+              {weekShifts.length === 0 ? null : (
                 weekShifts.map((shift) => (
                   <div
                     key={shift.id}
@@ -509,11 +569,7 @@ export default function ShiftsPage() {
 
           {viewMode === 'grid' && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {weekShifts.length === 0 ? (
-                <div className="col-span-full rounded-2xl border border-blue-100 bg-blue-50 p-8 text-center text-sm text-slate-500">
-                  Brak zmian w wybranym tygodniu.
-                </div>
-              ) : (
+              {weekShifts.length === 0 ? null : (
                 weekShifts.map((shift) => (
                   <div
                     key={shift.id}
@@ -543,6 +599,8 @@ export default function ShiftsPage() {
               )}
             </div>
           )}
+          </>
+          )}
         </div>
 
         <div className="border-t border-blue-100 bg-blue-50/50 p-5 sm:p-7">
@@ -561,7 +619,7 @@ export default function ShiftsPage() {
                 Liczba zaplanowanych zmian
               </p>
               <p className="mt-1 text-3xl font-bold text-slate-800">
-                {currentMonthShifts.length}
+                {loading || error ? '—' : currentMonthShifts.length}
               </p>
             </div>
           </div>

@@ -4,7 +4,9 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 
 export default function AppLayout() {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => window.matchMedia('(max-width: 767px)').matches,
+  );
 
   function toggleSidebar() {
     setSidebarCollapsed((prev) => !prev);

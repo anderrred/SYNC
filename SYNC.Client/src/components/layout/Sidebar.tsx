@@ -67,8 +67,8 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
           type="button"
           onClick={onToggle}
           title={collapsed ? 'Rozwiń panel' : 'Zwiń panel'}
-          className={`mb-8 flex h-14 w-full items-center rounded-xl px-3 text-2xl font-bold text-blue-400 transition-colors hover:bg-slate-800 ${
-            collapsed ? 'justify-center' : 'justify-start'
+          className={`mb-8 flex h-14 w-full items-center rounded-xl px-3 font-bold text-blue-400 transition-colors hover:bg-slate-800 ${
+            collapsed ? 'justify-center text-sm' : 'justify-start text-2xl'
           }`}
         >
           <span>SYNC</span>
