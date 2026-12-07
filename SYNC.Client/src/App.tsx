@@ -1,6 +1,7 @@
 
 import {
   BrowserRouter,
+  Navigate,
   Routes,
   Route,
 } from 'react-router-dom';
@@ -13,7 +14,6 @@ import ProtectedRoute from './components/auth/ProtectedRoute';
 import AppLayout from './components/layout/AppLayout';
 import Coordinator from './pages/Coordinator';
 import LoginPage from './pages/auth/LoginPage';
-import DashboardPage from './pages/dashboard/DashboardPage';
 import ShiftsPage from './pages/shifts/ShiftsPage';
 import EmployeesPage from './pages/employees/EmployeesPage';
 import EmployeeProfilePage from './pages/employees/EmployeeProfilePage';
@@ -32,8 +32,7 @@ function App() {
 
               <Route element={<ProtectedRoute />}>
                 <Route element={<AppLayout />}>
-                  <Route path="/" element={<DashboardPage />} />
-
+                  <Route path="/" element={<Navigate to="/profile" replace />} />
                   <Route path="/shifts" element={<ShiftsPage />} />
                   <Route path="/marketplace" element={<MarketplacePage />} />
                   <Route path="/profile" element={<ProfilePage />} />

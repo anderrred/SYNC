@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   CalendarDays,
   Users,
@@ -30,6 +31,10 @@ import { useNotification } from '../context/NotificationContext';
 
 type Tab = 'changes' | 'workers' | 'settlements';
 type ViewMode = 'grid' | 'list';
+
+function isTab(value: string | null): value is Tab {
+  return value === 'changes' || value === 'workers' || value === 'settlements';
+}
 
 const DEPARTMENTS = [
   'Produkcja',
@@ -95,12 +100,32 @@ function buildShiftRange(date: string, startTime: string, endTime: string) {
 export default function Coordinator() {
   const now = new Date();
   const { showSuccess, showError } = useNotification();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [activeTab, setActiveTab] = useState<Tab>('changes');
+  const [activeTab, setActiveTab] = useState<Tab>(() => {
+    const tab = searchParams.get('tab');
+    return isTab(tab) ? tab : 'changes';
+  });
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
 
   const [month, setMonth] = useState(padMonth(now.getMonth() + 1));
   const [year, setYear] = useState(String(now.getFullYear()));
+
+  function selectTab(tab: Tab) {
+    setActiveTab(tab);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (tab === 'changes') {
+          next.delete('tab');
+        } else {
+          next.set('tab', tab);
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  }
 
   // Dane zmian pobierane z API
   const [shifts, setShifts] = useState<ShiftPool[]>([]);
@@ -175,7 +200,7 @@ export default function Coordinator() {
         .filter((shift) => isInSelectedMonth(shift.startTime, month, year))
         .sort(
           (a, b) =>
-            new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+            new Date(b.startTime).getTime() - new Date(a.startTime).getTime()
         ),
     [shifts, month, year]
   );
@@ -364,7 +389,7 @@ export default function Coordinator() {
           <div className="flex flex-wrap justify-center gap-x-8 gap-y-5">
             <button
               type="button"
-              onClick={() => setActiveTab('changes')}
+              onClick={() => selectTab('changes')}
               className={`flex items-center gap-2 rounded-xl px-4 py-2.5 font-semibold transition-all ${
                 activeTab === 'changes'
                   ? 'bg-blue-50 text-blue-700'
@@ -377,7 +402,7 @@ export default function Coordinator() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('workers')}
+              onClick={() => selectTab('workers')}
               className={`flex items-center gap-2 rounded-xl px-4 py-2.5 font-semibold transition-all ${
                 activeTab === 'workers'
                   ? 'bg-blue-50 text-blue-700'
@@ -390,7 +415,7 @@ export default function Coordinator() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('settlements')}
+              onClick={() => selectTab('settlements')}
               className={`flex items-center gap-2 rounded-xl px-4 py-2.5 font-semibold transition-all ${
                 activeTab === 'settlements'
                   ? 'bg-blue-50 text-blue-700'
@@ -905,11 +930,18 @@ export default function Coordinator() {
                     {workersLoading ? 'Ładowanie...' : 'Wybierz pracownika'}
                   </option>
 
-                  {workers.map((worker) => (
-                    <option key={worker.id} value={worker.id}>
-                      {worker.fullName}
-                    </option>
-                  ))}
+                  {workers
+                    .filter(
+                      (worker) =>
+                        !assignTargetShift?.assignedWorkers.some(
+                          (assigned) => assigned.workerId === worker.id
+                        )
+                    )
+                    .map((worker) => (
+                      <option key={worker.id} value={worker.id}>
+                        {worker.fullName}
+                      </option>
+                    ))}
                 </select>
               </div>
 
@@ -949,7 +981,7 @@ export default function Coordinator() {
       {/* SZCZEGÓŁY ZMIANY */}
       {selectedShift && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-3xl border border-white/80 bg-white p-6 shadow-2xl shadow-slate-900/10">
+          <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/80 bg-white p-6 shadow-2xl shadow-slate-900/10">
             <div className="mb-5 flex items-center justify-between">
               <h2 className="text-2xl font-bold">Szczegóły zmiany</h2>
 
@@ -1030,9 +1062,14 @@ export default function Coordinator() {
               <button
                 type="button"
                 onClick={() => void openAssignForm(selectedShift.shiftId)}
-                className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 hover:shadow-md"
+                disabled={
+                  selectedShift.assignedWorkers.length >= selectedShift.requiredWorkers
+                }
+                className="rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-slate-700 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Przypisz pracownika
+                {selectedShift.assignedWorkers.length >= selectedShift.requiredWorkers
+                  ? 'Brak wolnych miejsc'
+                  : 'Przypisz pracownika'}
               </button>
 
               <button

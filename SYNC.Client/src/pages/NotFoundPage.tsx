@@ -9,8 +9,8 @@ export default function NotFoundPage() {
         Strona nie została znaleziona.
       </p>
 
-      <Link to="/" className="text-blue-600 mt-4 inline-block">
-        Wróć do strony głównej
+      <Link to="/profile" className="text-blue-600 mt-4 inline-block">
+        Wróć do profilu
       </Link>
     </div>
   );

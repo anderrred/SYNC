@@ -29,6 +29,11 @@ public class AuthService : IAuthService
             return new AuthResult(false, "Nieprawidłowa rola użytkownika.");
         }
 
+        if (string.IsNullOrWhiteSpace(dto.Password) || dto.Password.Length < 8 || dto.Password.Length > 72)
+        {
+            return new AuthResult(false, "Hasło musi mieć od 8 do 72 znaków.");
+        }
+
         var user = new User
         {
             FullName = dto.FullName,
@@ -45,7 +50,9 @@ public class AuthService : IAuthService
 
     public async Task<AuthResponseDto?> LoginAsync(LoginDto dto)
     {
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == dto.Email);
+        var email = (dto.Email ?? "").Trim().ToLowerInvariant();
+        var user = await _db.Users.FirstOrDefaultAsync(u =>
+            u.Email != null && u.Email.ToLower() == email);
 
         if (user == null || !BCrypt.Net.BCrypt.Verify(dto.Password, user.PasswordHash))
         {
@@ -75,6 +82,16 @@ public class AuthService : IAuthService
         if (string.IsNullOrWhiteSpace(dto.NewPassword) || dto.NewPassword.Length < 8)
         {
             return new AuthResult(false, "Nowe hasło musi mieć co najmniej 8 znaków.");
+        }
+
+        if (dto.NewPassword.Length > 72)
+        {
+            return new AuthResult(false, "Nowe hasło może mieć najwyżej 72 znaki.");
+        }
+
+        if (dto.NewPassword == dto.CurrentPassword)
+        {
+            return new AuthResult(false, "Nowe hasło musi różnić się od obecnego.");
         }
 
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.NewPassword);

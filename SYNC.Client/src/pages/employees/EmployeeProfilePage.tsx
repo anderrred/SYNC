@@ -49,20 +49,24 @@ export default function EmployeeProfilePage() {
 
     try {
       await deleteStaff(employee.id);
-      navigate('/employees');
+      navigate('/command-center?tab=workers');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Nie udało się usunąć pracownika.');
     }
   }
 
+  const backLink = (
+    <Link
+      to="/command-center?tab=workers"
+      className="inline-flex font-medium text-blue-700 hover:text-blue-800"
+    >
+      ← Wróć do bazy pracowników
+    </Link>
+  );
+
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <Link
-        to="/employees"
-        className="inline-flex font-medium text-blue-700 hover:text-blue-800"
-      >
-        ← Wróć do bazy pracowników
-      </Link>
+      {!employee && backLink}
 
       {loading && (
         <div className="rounded-3xl border border-white/80 bg-white p-8 text-slate-500 shadow-sm">
@@ -103,7 +107,8 @@ export default function EmployeeProfilePage() {
             </div>
           </div>
 
-          <div className="mt-6 flex justify-end">
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            {backLink}
             <button
               type="button"
               onClick={() => void handleDelete()}

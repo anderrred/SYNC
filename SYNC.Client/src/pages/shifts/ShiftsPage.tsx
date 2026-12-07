@@ -68,6 +68,26 @@ function sameDay(first: Date, second: Date) {
 
 const EMPTY_WEEK_MESSAGE = 'Brak zaplanowanych zmian w tym tygodniu.';
 
+function polishShifts(count: number) {
+  if (count === 1) return '1 zmiana';
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${count} zmiany`;
+  }
+  return `${count} zmian`;
+}
+
+function polishPlanned(count: number) {
+  if (count === 1) return '1 zaplanowana zmiana';
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${count} zaplanowane zmiany`;
+  }
+  return `${count} zaplanowanych zmian`;
+}
+
 function colorForDepartment(description: string) {
   const key = description.toLowerCase();
   if (key.includes('magazyn')) return 'sky';
@@ -267,7 +287,7 @@ export default function ShiftsPage() {
 
               <div className="mt-8 flex flex-wrap gap-2">
                 <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
-                  {loading || error ? '…' : weekShifts.length} zmian w tym tygodniu
+                  {loading || error ? '…' : `${polishShifts(weekShifts.length)} w tym tygodniu`}
                 </span>
 
                 <span className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-700">
@@ -417,17 +437,14 @@ export default function ShiftsPage() {
               <h2 className="text-lg font-bold text-slate-800">
                 Harmonogram tygodnia
               </h2>
-              <p className="mt-1 text-sm capitalize text-slate-500">
-                {new Intl.DateTimeFormat('pl-PL', {
-                  month: 'long',
-                  year: 'numeric',
-                }).format(weekStart)}
+              <p className="mt-1 text-sm text-slate-500">
+                {getWeekLabel(weekStart, weekEnd)}
               </p>
             </div>
 
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <CalendarCheck2 size={16} />
-              {weekShifts.length} zaplanowanych zmian
+              {polishPlanned(weekShifts.length)}
             </div>
           </div>
 

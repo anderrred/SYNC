@@ -13,8 +13,7 @@ export default function AppLayout() {
   }
 
   return (
-    <div className="flex min-h-screen bg-blue-180
-    ">
+    <div className="flex min-h-screen bg-blue-50">
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggle={toggleSidebar}
