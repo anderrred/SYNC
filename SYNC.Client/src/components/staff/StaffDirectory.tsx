@@ -42,9 +42,28 @@ function initials(fullName: string) {
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50';
 
+const MONTHS = [
+  { value: '01', label: 'Styczeń' },
+  { value: '02', label: 'Luty' },
+  { value: '03', label: 'Marzec' },
+  { value: '04', label: 'Kwiecień' },
+  { value: '05', label: 'Maj' },
+  { value: '06', label: 'Czerwiec' },
+  { value: '07', label: 'Lipiec' },
+  { value: '08', label: 'Sierpień' },
+  { value: '09', label: 'Wrzesień' },
+  { value: '10', label: 'Październik' },
+  { value: '11', label: 'Listopad' },
+  { value: '12', label: 'Grudzień' },
+];
+
+const YEARS = ['2025', '2026', '2027', '2028'];
+
 export default function StaffDirectory({
   month,
   year,
+  onMonthChange,
+  onYearChange,
   showHeader = true,
 }: StaffDirectoryProps) {
   const { showSuccess, showError } = useNotification();
@@ -265,7 +284,7 @@ export default function StaffDirectory({
 
       {/* Liczba pracowników i wyszukiwarka */}
       <div className="rounded-3xl border border-white/80 bg-white/85 p-5 shadow-sm">
-        <div className="grid gap-5 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-end">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end">
           <div className="flex items-center gap-3 lg:border-r lg:border-slate-200 lg:pr-5">
             <div className="rounded-xl bg-blue-50 p-3 text-blue-700">
               <Users size={20} strokeWidth={1.8} />
@@ -281,7 +300,7 @@ export default function StaffDirectory({
             </div>
           </div>
 
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <label
               htmlFor="staff-search"
               className="mb-2 block text-sm font-medium text-slate-600"
@@ -306,19 +325,55 @@ export default function StaffDirectory({
               />
             </div>
           </div>
+
+          <div className="flex items-end gap-3">
+            <div>
+              <label htmlFor="staff-month" className="mb-2 block text-sm font-medium text-slate-600">
+                Miesiąc zmian
+              </label>
+              <select
+                id="staff-month"
+                value={month}
+                onChange={(event) => onMonthChange?.(event.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-3"
+              >
+                {MONTHS.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="staff-year" className="mb-2 block text-sm font-medium text-slate-600">
+                Rok
+              </label>
+              <select
+                id="staff-year"
+                value={year}
+                onChange={(event) => onYearChange?.(event.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-3"
+              >
+                {YEARS.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
         </div>
       </div>
 
       {/* Tabela pracowników */}
       <div className="overflow-hidden rounded-3xl border border-white/80 bg-white shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[950px] table-fixed border-collapse text-left">
+          <table className="w-full min-w-[720px] table-fixed border-collapse text-left">
             <colgroup>
-              <col className="w-[28%]" />
-              <col className="w-[23%]" />
-              <col className="w-[17%]" />
-              <col className="w-[9%]" />
-              <col className="w-[23%]" />
+              <col className="w-[32%]" />
+              <col className="w-[20%]" />
+              <col className="w-[18%]" />
+              <col className="w-[30%]" />
             </colgroup>
 
             <thead className="bg-slate-50/70">
@@ -334,8 +389,6 @@ export default function StaffDirectory({
                 <th className="px-5 py-4 font-semibold text-slate-600">
                   Zmiany w miesiącu
                 </th>
-
-                <th aria-hidden="true" className="px-0 py-4" />
 
                 <th className="px-5 py-4 text-left font-semibold text-slate-600">
                   Akcje
@@ -376,8 +429,6 @@ export default function StaffDirectory({
                         {employee.shiftsThisMonth}
                       </span>
                     </td>
-
-                    <td aria-hidden="true" className="px-0 py-4" />
 
                     <td className="px-5 py-4">
                       <div className="flex flex-nowrap items-center justify-start gap-5 whitespace-nowrap">
@@ -492,6 +543,7 @@ export default function StaffDirectory({
                     required
                     type="password"
                     minLength={8}
+                    maxLength={72}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                     className={inputClass}

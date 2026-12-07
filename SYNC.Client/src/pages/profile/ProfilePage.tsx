@@ -14,8 +14,8 @@ export default function ProfilePage() {
 
                 <div className="space-y-6">
                     <ProfileInfo />
-                    <ChangePasswordForm />
                     <MonthlySummary />
+                    <ChangePasswordForm />
                 </div>
             </div>
         </div>

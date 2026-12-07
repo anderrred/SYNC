@@ -100,6 +100,14 @@ export const changePassword = async (
         throw new Error('Nowe hasło musi mieć co najmniej 8 znaków.');
     }
 
+    if (data.newPassword.length > 72) {
+        throw new Error('Nowe hasło może mieć najwyżej 72 znaki.');
+    }
+
+    if (data.newPassword === data.currentPassword) {
+        throw new Error('Nowe hasło musi różnić się od obecnego.');
+    }
+
     if (data.newPassword !== data.confirmPassword) {
         throw new Error('Hasła nie są zgodne.');
     }

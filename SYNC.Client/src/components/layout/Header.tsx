@@ -23,8 +23,8 @@ export default function Header() {
     <header className="flex min-h-[76px] items-center justify-end border-b border-slate-700 bg-slate-900 px-4 sm:px-8">
       <div className="flex items-center gap-4 sm:gap-6">
         {/* Dane użytkownika */}
-        <div className="text-right">
-          <p className="font-semibold text-blue-400">
+        <div className="min-w-0 text-right">
+          <p className="max-w-[42vw] truncate font-semibold text-blue-400 sm:max-w-xs">
             {firstName} {lastName}
           </p>
           <p className="text-xs text-slate-400">

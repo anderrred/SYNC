@@ -31,13 +31,23 @@ export default function ChangePasswordForm() {
         setMessage('');
         setError('');
 
-        if (newPassword !== confirmPassword) {
-            setError('Nowe hasła nie są identyczne.');
+        if (newPassword.length < 8) {
+            setError('Nowe hasło musi zawierać minimum 8 znaków.');
             return;
         }
 
-        if (newPassword.length < 8) {
-            setError('Nowe hasło musi zawierać minimum 8 znaków.');
+        if (newPassword.length > 72) {
+            setError('Nowe hasło może mieć najwyżej 72 znaki.');
+            return;
+        }
+
+        if (newPassword === currentPassword) {
+            setError('Nowe hasło musi różnić się od obecnego.');
+            return;
+        }
+
+        if (newPassword !== confirmPassword) {
+            setError('Nowe hasła nie są identyczne.');
             return;
         }
 
@@ -79,6 +89,7 @@ export default function ChangePasswordForm() {
         visible,
         setVisible,
         minLength,
+        maxLength,
     }: {
         label: string;
         value: string;
@@ -86,6 +97,7 @@ export default function ChangePasswordForm() {
         visible: boolean;
         setVisible: (value: boolean) => void;
         minLength?: number;
+        maxLength?: number;
     }) => (
         <div>
             <label className="mb-2 block text-sm font-medium text-slate-700">
@@ -99,6 +111,7 @@ export default function ChangePasswordForm() {
                     onChange={(e) => onChange(e.target.value)}
                     required
                     minLength={minLength}
+                    maxLength={maxLength}
                     className={inputClass}
                     placeholder="Wpisz hasło"
                     autoComplete="off"
@@ -166,10 +179,11 @@ export default function ChangePasswordForm() {
                                 visible={showNew}
                                 setVisible={setShowNew}
                                 minLength={8}
+                                maxLength={72}
                             />
 
                             <p className="mt-2 text-xs text-slate-400">
-                                Hasło powinno zawierać minimum 8 znaków.
+                                Od 8 do 72 znaków. Litery, cyfry i znaki specjalne są dozwolone, żaden z nich nie jest wymagany. Nowe hasło musi różnić się od obecnego.
                             </p>
                         </div>
 
@@ -180,6 +194,7 @@ export default function ChangePasswordForm() {
                             visible={showConfirm}
                             setVisible={setShowConfirm}
                             minLength={8}
+                            maxLength={72}
                         />
 
                         {message && (

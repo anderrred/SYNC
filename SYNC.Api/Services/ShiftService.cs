@@ -18,8 +18,15 @@ public class ShiftService : IShiftService
 
     public async Task<OperationResult> CreateShiftPoolAsync(CreateShiftPoolDto dto, int coordinatorId)
     {
-        if (dto.Spots < 1)
-            return new OperationResult(false, "Liczba miejsc musi być większa od zera.");
+        if (dto.Spots is < 1 or > 100)
+            return new OperationResult(false, "Liczba miejsc musi być od 1 do 100.");
+
+        var description = (dto.Description ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(description))
+            return new OperationResult(false, "Dział zmiany jest wymagany.");
+
+        if (description.Length > 80)
+            return new OperationResult(false, "Nazwa działu jest za długa.");
 
         var start = dto.StartTime.ToUniversalTime();
         var end = dto.EndTime.ToUniversalTime();
@@ -32,7 +39,7 @@ public class ShiftService : IShiftService
             StartTime = start,
             EndTime = end,
             RequiredWorkers = dto.Spots,
-            Description = dto.Description,
+            Description = description,
             CoordinatorId = coordinatorId
         };
 
@@ -169,23 +176,17 @@ public class ShiftService : IShiftService
     public async Task<OperationResult> CreateWorkerAsync(CreateWorkerDto dto)
     {
         var fullName = (dto.FullName ?? "").Trim();
-        var email = (dto.Email ?? "").Trim();
+        var email = NormalizeEmail(dto.Email);
         var phone = (dto.PhoneNumber ?? "").Trim();
         var password = dto.Password ?? "";
 
-        if (string.IsNullOrWhiteSpace(fullName))
-            return new OperationResult(false, "Imię i nazwisko są wymagane.");
+        if (!IsValidPerson(fullName, email, phone, out var validationError))
+            return new OperationResult(false, validationError);
 
-        if (!IsValidEmail(email))
-            return new OperationResult(false, "Podaj poprawny adres e-mail.");
+        if (password.Length < 8 || password.Length > 72)
+            return new OperationResult(false, "Hasło musi mieć od 8 do 72 znaków.");
 
-        if (string.IsNullOrWhiteSpace(phone))
-            return new OperationResult(false, "Numer telefonu jest wymagany.");
-
-        if (password.Length < 8)
-            return new OperationResult(false, "Hasło musi mieć co najmniej 8 znaków.");
-
-        if (await _db.Users.AnyAsync(u => u.Email == email))
+        if (await EmailExistsAsync(email))
             return new OperationResult(false, "Użytkownik z tym adresem e-mail już istnieje.");
 
         _db.Users.Add(new User
@@ -234,19 +235,13 @@ public class ShiftService : IShiftService
             return new OperationResult(false, "Pracownik nie został znaleziony.");
 
         var fullName = (dto.FullName ?? "").Trim();
-        var email = (dto.Email ?? "").Trim();
+        var email = NormalizeEmail(dto.Email);
         var phone = (dto.PhoneNumber ?? "").Trim();
 
-        if (string.IsNullOrWhiteSpace(fullName))
-            return new OperationResult(false, "Imię i nazwisko są wymagane.");
+        if (!IsValidPerson(fullName, email, phone, out var validationError))
+            return new OperationResult(false, validationError);
 
-        if (!IsValidEmail(email))
-            return new OperationResult(false, "Podaj poprawny adres e-mail.");
-
-        if (string.IsNullOrWhiteSpace(phone))
-            return new OperationResult(false, "Numer telefonu jest wymagany.");
-
-        if (await _db.Users.AnyAsync(u => u.Email == email && u.Id != workerId))
+        if (await EmailExistsAsync(email, workerId))
             return new OperationResult(false, "Użytkownik z tym adresem e-mail już istnieje.");
 
         worker.FullName = fullName;
@@ -309,14 +304,18 @@ public class ShiftService : IShiftService
                 ]);
             }
 
-            foreach (var row in usedRange.RowsUsed().Skip(1))
+            var dataRows = usedRange.RowsUsed().Skip(1).ToList();
+            if (dataRows.Count > 300)
+                return new ImportResultDto(0, 1, ["Plik ma za dużo wierszy. Maksymalnie 300 pracowników na import."]);
+
+            foreach (var row in dataRows)
             {
                 try
                 {
-                    var fullName = row.Cell(1).GetValue<string>().Trim();
-                    var phone = row.Cell(2).GetValue<string>().Trim();
-                    var email = row.Cell(3).GetValue<string>().Trim();
-                    var password = row.Cell(4).GetValue<string>().Trim();
+                    var fullName = CellText(row.Cell(1));
+                    var phone = CellText(row.Cell(2));
+                    var email = NormalizeEmail(CellText(row.Cell(3)));
+                    var password = CellText(row.Cell(4));
 
                     if (string.IsNullOrWhiteSpace(fullName) &&
                         string.IsNullOrWhiteSpace(phone) &&
@@ -343,10 +342,10 @@ public class ShiftService : IShiftService
                         continue;
                     }
 
-                    if (password.Length < 8)
+                    if (password.Length < 8 || password.Length > 72)
                     {
                         failed++;
-                        errors.Add($"Wiersz {row.RowNumber()}: hasło musi mieć co najmniej 8 znaków ({email}).");
+                        errors.Add($"Wiersz {row.RowNumber()}: hasło musi mieć od 8 do 72 znaków ({email}).");
                         continue;
                     }
 
@@ -357,10 +356,17 @@ public class ShiftService : IShiftService
                         continue;
                     }
 
-                    if (await _db.Users.AnyAsync(u => u.Email == email))
+                    if (await EmailExistsAsync(email))
                     {
                         failed++;
                         errors.Add($"Wiersz {row.RowNumber()}: e-mail {email} już istnieje.");
+                        continue;
+                    }
+
+                    if (!IsValidPerson(fullName, email, phone, out var personError))
+                    {
+                        failed++;
+                        errors.Add($"Wiersz {row.RowNumber()}: {personError}");
                         continue;
                     }
 
@@ -374,10 +380,10 @@ public class ShiftService : IShiftService
                     });
                     successful++;
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
                     failed++;
-                    errors.Add($"Błąd w wierszu {row.RowNumber()}: {ex.Message}");
+                    errors.Add($"Wiersz {row.RowNumber()}: nie udało się odczytać danych. Sprawdź, czy kolumny są tekstem.");
                 }
             }
         }
@@ -388,7 +394,55 @@ public class ShiftService : IShiftService
         if (successful == 0 && failed == 0)
             errors.Add("Plik nie zawiera żadnych wierszy z danymi pracowników.");
 
-        return new ImportResultDto(successful, failed, errors);
+        return new ImportResultDto(successful, failed, errors.Take(30).ToList());
+    }
+
+    private async Task<bool> EmailExistsAsync(string email, int exceptUserId = 0)
+    {
+        return await _db.Users.AnyAsync(u =>
+            u.Id != exceptUserId &&
+            u.Email != null &&
+            u.Email.ToLower() == email);
+    }
+
+    private static string NormalizeEmail(string? email)
+    {
+        return (email ?? "").Trim().ToLowerInvariant();
+    }
+
+    private static bool IsValidPerson(string fullName, string email, string phone, out string error)
+    {
+        if (string.IsNullOrWhiteSpace(fullName) || fullName.Length > 80)
+        {
+            error = "Imię i nazwisko są wymagane (maksymalnie 80 znaków).";
+            return false;
+        }
+
+        if (!IsValidEmail(email) || email.Length > 120)
+        {
+            error = "Podaj poprawny adres e-mail.";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(phone) || phone.Length > 30)
+        {
+            error = "Numer telefonu jest wymagany (maksymalnie 30 znaków).";
+            return false;
+        }
+
+        error = "";
+        return true;
+    }
+
+    private static string CellText(IXLCell cell)
+    {
+        if (cell.IsEmpty())
+            return "";
+
+        if (cell.DataType == XLDataType.Number)
+            return cell.GetDouble().ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+
+        return cell.GetFormattedString().Trim();
     }
 
     private static WorkerHrDto ToWorkerHrDto(User worker, int month, int year)

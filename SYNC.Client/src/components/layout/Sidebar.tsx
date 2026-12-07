@@ -1,7 +1,6 @@
 
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import {
-  House,
   CalendarDays,
   UserRound,
   LayoutDashboard,
@@ -21,28 +20,16 @@ interface SidebarProps {
 
 const links = [
   {
-    label: 'Panel główny',
-    path: '/',
-    roles: ALL_ROLES,
-    icon: House,
-  },
-  {
-    label: 'Zmiany',
-    path: '/shifts',
-    roles: ALL_ROLES,
-    icon: CalendarDays,
-  },
-  {
     label: 'Mój profil',
     path: '/profile',
     roles: ALL_ROLES,
     icon: UserRound,
   },
   {
-    label: 'Centrum koordynatora',
-    path: '/command-center',
-    roles: STAFF_ROLES,
-    icon: LayoutDashboard,
+    label: 'Mój Harmonogram',
+    path: '/shifts',
+    roles: ALL_ROLES,
+    icon: CalendarDays,
   },
   {
     label: 'Giełda',
@@ -50,10 +37,17 @@ const links = [
     roles: ALL_ROLES,
     icon: ArrowLeftRight,
   },
+  {
+    label: 'Centrum koordynatora',
+    path: '/command-center',
+    roles: STAFF_ROLES,
+    icon: LayoutDashboard,
+  },
 ];
 
 export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const { user } = useAuth();
+  const location = useLocation();
 
   return (
     <aside
@@ -87,17 +81,22 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
                   to={link.path}
                   end={link.path === '/'}
                   title={collapsed ? link.label : undefined}
-                  className={({ isActive }) =>
-                    `group flex min-h-12 cursor-pointer items-center rounded-xl transition-all duration-200 ${
+                  className={({ isActive }) => {
+                    const active =
+                      isActive ||
+                      (link.path === '/command-center' &&
+                        location.pathname.startsWith('/employees'));
+
+                    return `group flex min-h-12 cursor-pointer items-center rounded-xl transition-all duration-200 ${
                       collapsed
                         ? 'justify-center px-2'
                         : 'gap-3 px-4'
                     } ${
-                      isActive
+                      active
                         ? 'bg-blue-500/15 text-blue-400'
                         : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                    }`
-                  }
+                    }`;
+                  }}
                 >
                   <Icon
                     size={21}
