@@ -8,6 +8,9 @@ public class User
     public string PhoneNumber { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
     public UserRole Role { get; set; }
-    
+
+    public decimal? HourlyRate { get; set; }
+    public TaxStatus TaxStatus { get; set; } = TaxStatus.Standard;
+
     public List<ShiftAssignment> Assignments { get; set; } = new();
 }

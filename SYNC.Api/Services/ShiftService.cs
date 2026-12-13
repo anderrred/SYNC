@@ -445,33 +445,6 @@ public class ShiftService : IShiftService
 
         return cell.GetFormattedString().Trim();
     }
-<<<<<<< Updated upstream
-=======
-
-    public async Task<List<MyShiftDto>> GetMyShiftsAsync(int userId, DateTime? from = null, DateTime? to = null)
-    {
-        var query = _db.ShiftAssignments
-            .AsNoTracking()
-            .Include(a => a.Shift)
-            .Where(a => a.WorkerId == userId);
-
-        if (from.HasValue)
-            query = query.Where(a => a.Shift.EndTime >= from.Value.ToUniversalTime());
-
-        if (to.HasValue)
-            query = query.Where(a => a.Shift.StartTime <= to.Value.ToUniversalTime());
-
-        return await query
-            .OrderBy(a => a.Shift.StartTime)
-            .Select(a => new MyShiftDto(
-                a.Id,
-                a.ShiftId,
-                a.Shift.StartTime,
-                a.Shift.EndTime,
-                a.Shift.Description ?? "Zmiana"
-            ))
-            .ToListAsync();
-    }
 
     public async Task<OperationResult> RequestReplacementAsync(int shiftId, int workerId)
     {
@@ -532,7 +505,6 @@ public class ShiftService : IShiftService
 
         return new OperationResult(true, "Zmiana została przejęta.");
     }
->>>>>>> Stashed changes
 
     private static WorkerHrDto ToWorkerHrDto(User worker, int month, int year)
     {
@@ -596,7 +568,7 @@ public class ShiftService : IShiftService
             .Replace("ś", "s")
             .Replace("ź", "z")
             .Replace("ż", "z");
-<<<<<<< Updated upstream
+
     }
 
     public async Task<List<MyShiftDto>> GetMyShiftsAsync(int userId, DateTime? from = null, DateTime? to = null)
@@ -622,7 +594,89 @@ public class ShiftService : IShiftService
                 a.Shift.Description ?? "Zmiana"
             ))
             .ToListAsync();
-=======
->>>>>>> Stashed changes
+
+    }
+    
+    public async Task<OperationResult> ConfirmAttendanceAsync(
+        int shiftId,
+        int workerId,
+        bool isPresent,
+        decimal? actualHoursWorked = null)
+    {
+        if (actualHoursWorked.HasValue && (actualHoursWorked.Value < 0 || actualHoursWorked.Value > 24))
+            return new OperationResult(false, "Liczba przepracowanych godzin musi być w przedziale od 0 do 24.");
+
+        var assignment = await _db.ShiftAssignments
+            .FirstOrDefaultAsync(sa => sa.ShiftId == shiftId && sa.WorkerId == workerId);
+
+        if (assignment == null)
+            return new OperationResult(false, "Nie znaleziono przypisania pracownika do tej zmiany.");
+
+        assignment.IsPresent = isPresent;
+        assignment.ActualHoursWorked = isPresent ? actualHoursWorked : 0m;
+
+        await _db.SaveChangesAsync();
+        return new OperationResult(true, "Obecność oraz liczba godzin zostały zaktualizowane.");
+    }
+
+    public async Task<PayrollCalculationResultDto> CalculateWorkerPayrollAsync(int workerId, int month, int year)
+    {
+        if (month is < 1 or > 12 || year < 2000)
+            return new PayrollCalculationResultDto(false, "Podaj poprawny miesiąc i rok.", null);
+
+        var worker = await _db.Users
+            .AsNoTracking()
+            .Include(u => u.Assignments)
+                .ThenInclude(a => a.Shift)
+            .FirstOrDefaultAsync(u => u.Id == workerId && u.Role == UserRole.Worker);
+
+        if (worker == null)
+            return new PayrollCalculationResultDto(false, "Nie znaleziono pracownika.", null);
+
+        if (!worker.HourlyRate.HasValue || worker.HourlyRate.Value <= 0)
+            return new PayrollCalculationResultDto(false, "Brak przypisanej stawki godzinowej dla pracownika.", null);
+
+        var confirmedAssignments = worker.Assignments
+            .Where(a => a.IsPresent)
+            .Where(a =>
+            {
+                var startLocal = a.Shift.StartTime.ToLocalTime();
+                return startLocal.Month == month && startLocal.Year == year;
+            })
+            .ToList();
+
+        decimal totalHours = confirmedAssignments.Sum(a =>
+            a.ActualHoursWorked ?? (decimal)(a.Shift.EndTime - a.Shift.StartTime).TotalHours);
+
+        totalHours = Math.Round(totalHours, 2, MidpointRounding.AwayFromZero);
+
+        var status = Enum.IsDefined(typeof(TaxStatus), worker.TaxStatus)
+            ? worker.TaxStatus
+            : TaxStatus.Standard;
+
+        decimal gross = Math.Round(totalHours * worker.HourlyRate.Value, 2, MidpointRounding.AwayFromZero);
+
+        decimal netFactor = status switch
+        {
+            TaxStatus.Student => 1.00m,
+            TaxStatus.Pensioner => 0.85m,
+            TaxStatus.Standard => 0.78m,
+            _ => 0.78m
+        };
+
+        decimal net = Math.Round(gross * netFactor, 2, MidpointRounding.AwayFromZero);
+
+        var summary = new WorkerPayrollDto(
+            worker.Id,
+            worker.FullName,
+            confirmedAssignments.Count,
+            totalHours,
+            worker.HourlyRate.Value,
+            status,
+            gross,
+            net
+        );
+
+        return new PayrollCalculationResultDto(true, "Wyliczenie wynagrodzenia zakończone pomyślnie.", summary);
     }
 }
