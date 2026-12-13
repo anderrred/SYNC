@@ -1,3 +1,5 @@
+using SYNC.Api.Entities;
+
 namespace SYNC.Api.DTOs;
 
 public record OperationResult(bool Success, string Message);
@@ -34,4 +36,21 @@ public record MyShiftDto(
     DateTime StartTime,
     DateTime EndTime,
     string Description
+);
+
+public record WorkerPayrollDto(
+    int WorkerId,
+    string FullName,
+    int ConfirmedShiftsCount,
+    decimal TotalHours,
+    decimal HourlyRate,
+    TaxStatus TaxStatus,
+    decimal GrossAmount,
+    decimal NetAmount
+);
+
+public record PayrollCalculationResultDto(
+    bool Success,
+    string Message,
+    WorkerPayrollDto? Payroll
 );

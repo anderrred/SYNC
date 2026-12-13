@@ -1,6 +1,5 @@
 namespace SYNC.Api.Entities;
 
-
 public class ShiftAssignment
 {
     public int Id { get; set; }
@@ -11,4 +10,6 @@ public class ShiftAssignment
     public User Worker { get; set; } = null!;
 
     public bool IsReplacementRequested { get; set; } = false;
+    public bool IsPresent { get; set; } = false;
+    public decimal? ActualHoursWorked { get; set; }
 }
