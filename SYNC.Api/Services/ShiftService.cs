@@ -1,10 +1,11 @@
 using System.Net.Mail;
+using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using SYNC.Api.Data;
 using SYNC.Api.DTOs;
 using SYNC.Api.Entities;
 using SYNC.Api.Interfaces;
-using ClosedXML.Excel;
+
 namespace SYNC.Api.Services;
 
 public class ShiftService : IShiftService
@@ -211,15 +212,15 @@ public class ShiftService : IShiftService
             .ToListAsync();
 
         var stats = new List<WorkerIndividualStatsDto>();
-        
+
         foreach (var w in workers)
         {
             var assignments = w.Assignments.ToList();
-            
-            int dayShifts = assignments.Count(a => 
-                a.Shift.StartTime.ToLocalTime().Hour >= 6 && 
+
+            int dayShifts = assignments.Count(a =>
+                a.Shift.StartTime.ToLocalTime().Hour >= 6 &&
                 a.Shift.StartTime.ToLocalTime().Hour < 22);
-                
+
             int nightShifts = assignments.Count - dayShifts;
 
             stats.Add(new WorkerIndividualStatsDto(w.Id, w.FullName, assignments.Count, dayShifts, nightShifts));
@@ -255,9 +256,9 @@ public class ShiftService : IShiftService
     public async Task<OperationResult> DeleteWorkerAsync(int workerId)
     {
         var worker = await _db.Users
-            .Include(u => u.Assignments) 
+            .Include(u => u.Assignments)
             .FirstOrDefaultAsync(u => u.Id == workerId);
-            
+
         if (worker == null || worker.Role != UserRole.Worker)
             return new OperationResult(false, "Pracownik nie został znaleziony.");
 
@@ -444,6 +445,94 @@ public class ShiftService : IShiftService
 
         return cell.GetFormattedString().Trim();
     }
+<<<<<<< Updated upstream
+=======
+
+    public async Task<List<MyShiftDto>> GetMyShiftsAsync(int userId, DateTime? from = null, DateTime? to = null)
+    {
+        var query = _db.ShiftAssignments
+            .AsNoTracking()
+            .Include(a => a.Shift)
+            .Where(a => a.WorkerId == userId);
+
+        if (from.HasValue)
+            query = query.Where(a => a.Shift.EndTime >= from.Value.ToUniversalTime());
+
+        if (to.HasValue)
+            query = query.Where(a => a.Shift.StartTime <= to.Value.ToUniversalTime());
+
+        return await query
+            .OrderBy(a => a.Shift.StartTime)
+            .Select(a => new MyShiftDto(
+                a.Id,
+                a.ShiftId,
+                a.Shift.StartTime,
+                a.Shift.EndTime,
+                a.Shift.Description ?? "Zmiana"
+            ))
+            .ToListAsync();
+    }
+
+    public async Task<OperationResult> RequestReplacementAsync(int shiftId, int workerId)
+    {
+        var assignment = await _db.ShiftAssignments
+            .FirstOrDefaultAsync(sa => sa.ShiftId == shiftId && sa.WorkerId == workerId);
+
+        if (assignment == null)
+            return new OperationResult(false, "Nie jesteś przypisany do tej zmiany.");
+
+        if (assignment.IsReplacementRequested)
+            return new OperationResult(false, "Ta zmiana jest już wystawiona na giełdzie.");
+
+        assignment.IsReplacementRequested = true;
+        await _db.SaveChangesAsync();
+
+        return new OperationResult(true, "Zmiana została wystawiona na giełdę.");
+    }
+
+    public async Task<OperationResult> TakeReplacementShiftAsync(int shiftId, int takingWorkerId)
+    {
+        var assignment = await _db.ShiftAssignments
+            .Include(sa => sa.Shift)
+            .FirstOrDefaultAsync(sa => sa.ShiftId == shiftId && sa.IsReplacementRequested);
+
+        if (assignment == null)
+            return new OperationResult(false, "Nie znaleziono dostępnej zmiany na giełdzie.");
+
+        if (assignment.WorkerId == takingWorkerId)
+            return new OperationResult(false, "Nie możesz przejąć własnej oferty zmiany.");
+
+        var workerExists = await _db.Users.AnyAsync(u => u.Id == takingWorkerId && u.Role == UserRole.Worker);
+        if (!workerExists)
+            return new OperationResult(false, "Nie znaleziono pracownika.");
+
+        var alreadyAssigned = await _db.ShiftAssignments
+            .AnyAsync(sa => sa.ShiftId == shiftId && sa.WorkerId == takingWorkerId);
+        if (alreadyAssigned)
+            return new OperationResult(false, "Jesteś już przypisany do tej zmiany.");
+
+        var targetStart = assignment.Shift.StartTime;
+        var targetEnd = assignment.Shift.EndTime;
+
+        var hasTimeConflict = await _db.ShiftAssignments
+            .Include(sa => sa.Shift)
+            .AnyAsync(sa =>
+                sa.WorkerId == takingWorkerId &&
+                sa.ShiftId != shiftId &&
+                sa.Shift.StartTime < targetEnd &&
+                sa.Shift.EndTime > targetStart);
+
+        if (hasTimeConflict)
+            return new OperationResult(false, "Masz już inną zmianę w kolidujących godzinach.");
+
+        assignment.WorkerId = takingWorkerId;
+        assignment.IsReplacementRequested = false;
+
+        await _db.SaveChangesAsync();
+
+        return new OperationResult(true, "Zmiana została przejęta.");
+    }
+>>>>>>> Stashed changes
 
     private static WorkerHrDto ToWorkerHrDto(User worker, int month, int year)
     {
@@ -507,6 +596,7 @@ public class ShiftService : IShiftService
             .Replace("ś", "s")
             .Replace("ź", "z")
             .Replace("ż", "z");
+<<<<<<< Updated upstream
     }
 
     public async Task<List<MyShiftDto>> GetMyShiftsAsync(int userId, DateTime? from = null, DateTime? to = null)
@@ -532,5 +622,7 @@ public class ShiftService : IShiftService
                 a.Shift.Description ?? "Zmiana"
             ))
             .ToListAsync();
+=======
+>>>>>>> Stashed changes
     }
 }
