@@ -234,6 +234,20 @@ public class ShiftsController : ControllerBase
         return Ok(await _shiftService.GetSettlementShiftsAsync(month, year));
     }
 
+    [HttpPost("export-payroll")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> ExportPayroll([FromQuery] int month, [FromQuery] int year)
+    {
+        if (month is < 1 or > 12 || year < 2000)
+            return BadRequest(new { title = "Podaj poprawny miesiąc i rok." });
+
+        var result = await _shiftService.ExportPayrollToFakturowniaAsync(month, year);
+        if (!result.Success)
+            return BadRequest(new { title = result.Message, documentsCreated = result.DocumentsCreated });
+
+        return Ok(new { message = result.Message, documentsCreated = result.DocumentsCreated });
+    }
+
     [HttpPut("{shiftId:int}/attendance/{workerId:int}")]
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> ConfirmAttendance(int shiftId, int workerId, [FromBody] ConfirmAttendanceDto? dto)

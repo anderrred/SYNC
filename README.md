@@ -69,10 +69,25 @@ Domyślny adres API w kliencie: `http://localhost:5299/api`. Nadpisanie: zmienna
 
 | Plik | Opis |
 |------|------|
-| `SYNC.Api/appsettings.json` | PostgreSQL, klucz JWT |
+| `SYNC.Api/appsettings.json` | PostgreSQL, klucz JWT, puste pola Fakturowni |
 | `SYNC.Api/appsettings.Development.json` | ustawienia dev (opcjonalnie) |
 
-Hasła do bazy, klucz JWT i hasła kont demo **nie commituj** do publicznego repozytorium — przekazuj je zespołowi poza gitem (chat, menedżer haseł).
+Hasła do bazy, klucz JWT, token Fakturowni i hasła kont demo **nie commituj** do publicznego repozytorium — przekazuj je zespołowi poza gitem (chat, menedżer haseł).
+
+Eksport rozliczeń do Fakturowni wymaga lokalnej konfiguracji, bez wpisywania sekretów do gita:
+
+```powershell
+$env:Fakturownia__Subdomain = "twoja-subdomena"
+$env:Fakturownia__ApiToken = "twoj-token"
+```
+
+albo:
+
+```powershell
+cd SYNC.Api
+dotnet user-secrets set "Fakturownia:Subdomain" "twoja-subdomena"
+dotnet user-secrets set "Fakturownia:ApiToken" "twoj-token"
+```
 
 ## Logowanie i konta
 
