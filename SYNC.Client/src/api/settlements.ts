@@ -56,6 +56,10 @@ function getApiErrorMessage(error: unknown, fallback: string): string {
             return 'Brak uprawnień do tej operacji.';
         }
 
+        if (error.code === 'ECONNABORTED' || error.message === 'Network Error') {
+            return 'Przekroczono czas oczekiwania na odpowiedź serwera.';
+        }
+
         const data = error.response?.data;
         if (typeof data === 'string' && data.trim()) {
             return data;
@@ -203,6 +207,25 @@ export async function confirmAttendance(
         return data?.message ?? 'Obecność oraz liczba godzin zostały zaktualizowane.';
     } catch (error) {
         throw new Error(getApiErrorMessage(error, 'Nie udało się zapisać obecności.'));
+    }
+}
+
+export async function exportPayrollToFakturownia(
+    month: number,
+    year: number,
+): Promise<string> {
+    try {
+        const { data } = await axiosClient.post<{ message?: string }>(
+            '/Shifts/export-payroll',
+            null,
+            {
+                params: { month, year },
+                timeout: 35000,
+            },
+        );
+        return data?.message ?? 'Eksport do Fakturowni zakończony pomyślnie.';
+    } catch (error) {
+        throw new Error(getApiErrorMessage(error, 'Nie udało się wyeksportować rozliczeń do Fakturowni.'));
     }
 }
 

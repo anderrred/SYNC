@@ -8,11 +8,14 @@ import {
     ChevronUp,
     Save,
     FileSpreadsheet,
+    Upload,
+    LoaderCircle,
 } from 'lucide-react';
 
 import {
     calculateHours,
     confirmAttendance,
+    exportPayrollToFakturownia,
     exportSettlementStatistics,
     getMonthlyPayroll,
     getSettlementShifts,
@@ -53,6 +56,7 @@ export default function SettlementsTab() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [saving, setSaving] = useState(false);
+    const [exporting, setExporting] = useState(false);
 
     const [expandedEmployee, setExpandedEmployee] = useState<number | null>(null);
     const [selectedShift, setSelectedShift] = useState<number | null>(null);
@@ -151,6 +155,27 @@ export default function SettlementsTab() {
         } catch (error) {
             console.error('Błąd eksportu Excel:', error);
             showError('Nie udało się wygenerować pliku Excel.');
+        }
+    }
+
+    async function handleFakturowniaExport() {
+        setExporting(true);
+
+        try {
+            const message = await exportPayrollToFakturownia(
+                Number(month) + 1,
+                Number(year),
+            );
+            showSuccess(message);
+            await loadSettlements();
+        } catch (error) {
+            showError(
+                error instanceof Error
+                    ? error.message
+                    : 'Nie udało się wyeksportować rozliczeń do Fakturowni.',
+            );
+        } finally {
+            setExporting(false);
         }
     }
 
@@ -263,15 +288,26 @@ export default function SettlementsTab() {
                     </select>
                 </div>
 
-                <button
-                    type="button"
-                    onClick={handleExcelExport}
-                    disabled={filteredShifts.length === 0}
-                    className="flex items-center gap-2 rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-slate-700 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                    <FileSpreadsheet size={18} />
-                    Pobierz Excel
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                    <button
+                        type="button"
+                        onClick={handleFakturowniaExport}
+                        disabled={exporting || loading}
+                        className="flex items-center gap-2 rounded-xl bg-orange-500 px-5 py-3 font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-orange-600 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        {exporting ? <LoaderCircle size={18} className="animate-spin" /> : <Upload size={18} />}
+                        {exporting ? 'Eksportowanie...' : 'Eksport do Fakturowni'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleExcelExport}
+                        disabled={filteredShifts.length === 0}
+                        className="flex items-center gap-2 rounded-xl bg-slate-800 px-5 py-3 font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-slate-700 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        <FileSpreadsheet size={18} />
+                        Pobierz Excel
+                    </button>
+                </div>
             </div>
 
             {loading && (
@@ -435,6 +471,12 @@ export default function SettlementsTab() {
                                                                                 ? 'Nieobecny'
                                                                                 : 'Oczekuje'}
                                                                     </span>
+
+                                                                    {shift.settlementStatus === 'Exported' && (
+                                                                        <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-700">
+                                                                            Wysłane
+                                                                        </span>
+                                                                    )}
 
                                                                     <button
                                                                         type="button"

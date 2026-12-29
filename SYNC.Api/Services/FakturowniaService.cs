@@ -100,8 +100,14 @@ public class FakturowniaService : IFakturowniaService
 
             if (!response.IsSuccessStatusCode)
             {
-                var remote = ExtractError(body);
                 var status = (int)response.StatusCode;
+                if (status is 401 or 403)
+                    return new FakturowniaCallResult(false, "Nieprawidłowy lub unieważniony token API Fakturowni.");
+
+                var remote = ExtractError(body);
+                if (LooksLikeAuthFailure(remote) || LooksLikeAuthFailure(body))
+                    return new FakturowniaCallResult(false, "Nieprawidłowy lub unieważniony token API Fakturowni.");
+
                 var message = string.IsNullOrWhiteSpace(remote)
                     ? $"{fallback} Kod HTTP {status}."
                     : $"{fallback} {remote}";
@@ -171,9 +177,25 @@ public class FakturowniaService : IFakturowniaService
         }
         catch (JsonException)
         {
+            if (LooksLikeHtml(body))
+                return string.Empty;
             return body.Length > 400 ? body[..400] : body;
         }
 
+        if (LooksLikeHtml(body))
+            return string.Empty;
+
         return body.Length > 400 ? body[..400] : body;
     }
+
+    private static bool LooksLikeHtml(string body) =>
+        body.Contains("<html", StringComparison.OrdinalIgnoreCase)
+        || body.Contains("<!DOCTYPE", StringComparison.OrdinalIgnoreCase);
+
+    private static bool LooksLikeAuthFailure(string text) =>
+        text.Contains("token", StringComparison.OrdinalIgnoreCase)
+        && (text.Contains("unieważnion", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("nieprawidłow", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("unauthorized", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("zalogowany", StringComparison.OrdinalIgnoreCase));
 }
