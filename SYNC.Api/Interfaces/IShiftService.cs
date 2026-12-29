@@ -23,6 +23,9 @@ public interface IShiftService
     Task<List<MarketplaceOfferDto>> GetMarketplaceOffersAsync(int currentWorkerId);
     Task<OperationResult> RequestReplacementAsync(int shiftId, int workerId);
     Task<OperationResult> TakeReplacementShiftAsync(int shiftId, int takingWorkerId);
-    Task<OperationResult> ConfirmAttendanceAsync(int shiftId, int workerId, bool isPresent, decimal? actualHoursWorked = null);
+    Task<OperationResult> ConfirmAttendanceAsync(int shiftId, int workerId, bool? isPresent, decimal? actualHoursWorked = null);
     Task<PayrollCalculationResultDto> CalculateWorkerPayrollAsync(int workerId, int month, int year);
+    Task<MonthlyPayrollReportDto> GetMonthlyPayrollReportAsync(int month, int year);
+    Task<List<SettlementShiftDto>> GetSettlementShiftsAsync(int month, int year);
+    decimal GetDefaultHourlyRate();
 }

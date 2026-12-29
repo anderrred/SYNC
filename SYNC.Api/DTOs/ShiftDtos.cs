@@ -77,3 +77,27 @@ public record PayrollCalculationResultDto(
     string Message,
     WorkerPayrollDto? Payroll
 );
+
+public record MonthlyPayrollReportDto(
+    int Month,
+    int Year,
+    decimal DefaultHourlyRate,
+    List<WorkerPayrollDto> Workers
+);
+
+public record SettlementShiftDto(
+    int AssignmentId,
+    int ShiftId,
+    int WorkerId,
+    string WorkerFullName,
+    DateTime StartTime,
+    DateTime EndTime,
+    string Description,
+    bool IsPresent,
+    decimal? ActualHoursWorked
+);
+
+public record ConfirmAttendanceDto(
+    bool? IsPresent,
+    decimal? ActualHoursWorked
+);

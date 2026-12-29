@@ -196,6 +196,60 @@ public class ShiftsController : ControllerBase
         return Ok(shifts);
     }
 
+    [HttpGet("/api/Users/me/payroll")]
+    [Authorize(Roles = "Worker")]
+    public async Task<IActionResult> GetMyPayroll([FromQuery] int? month, [FromQuery] int? year)
+    {
+        var userId = GetUserId();
+        if (userId == 0)
+            return Unauthorized();
+
+        var selectedMonth = month ?? DateTime.Now.Month;
+        var selectedYear = year ?? DateTime.Now.Year;
+
+        var result = await _shiftService.CalculateWorkerPayrollAsync(userId, selectedMonth, selectedYear);
+        if (!result.Success)
+            return BadRequest(new { title = result.Message });
+
+        return Ok(result.Payroll);
+    }
+
+    [HttpGet("payroll")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> GetMonthlyPayroll([FromQuery] int month, [FromQuery] int year)
+    {
+        if (month is < 1 or > 12 || year < 2000)
+            return BadRequest(new { title = "Podaj poprawny miesiąc i rok." });
+
+        return Ok(await _shiftService.GetMonthlyPayrollReportAsync(month, year));
+    }
+
+    [HttpGet("settlements")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> GetSettlementShifts([FromQuery] int month, [FromQuery] int year)
+    {
+        if (month is < 1 or > 12 || year < 2000)
+            return BadRequest(new { title = "Podaj poprawny miesiąc i rok." });
+
+        return Ok(await _shiftService.GetSettlementShiftsAsync(month, year));
+    }
+
+    [HttpPut("{shiftId:int}/attendance/{workerId:int}")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> ConfirmAttendance(int shiftId, int workerId, [FromBody] ConfirmAttendanceDto? dto)
+    {
+        if (dto == null)
+            return BadRequest(new { title = "Brak danych obecności." });
+
+        var result = await _shiftService.ConfirmAttendanceAsync(
+            shiftId,
+            workerId,
+            dto.IsPresent,
+            dto.ActualHoursWorked);
+
+        return FromOperationResult(result);
+    }
+
     [HttpGet("marketplace")]
     [Authorize(Roles = "Worker")]
     public async Task<IActionResult> GetMarketplaceOffers()
