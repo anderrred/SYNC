@@ -29,9 +29,12 @@ function getApiErrorMessage(error: unknown, fallback: string): string {
         }
 
         if (data && typeof data === 'object') {
-            const message = (data as { message?: string }).message;
-            if (typeof message === 'string' && message.trim()) {
-                return message;
+            const payload = data as { title?: string; message?: string };
+            if (typeof payload.title === 'string' && payload.title.trim()) {
+                return payload.title;
+            }
+            if (typeof payload.message === 'string' && payload.message.trim()) {
+                return payload.message;
             }
         }
     }
