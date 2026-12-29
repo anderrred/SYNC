@@ -11,6 +11,7 @@ public class User
 
     public decimal? HourlyRate { get; set; }
     public TaxStatus? TaxStatus { get; set; } = global::SYNC.Api.Entities.TaxStatus.Standard;
+    public int? FakturowniaClientId { get; set; }
 
     public List<ShiftAssignment> Assignments { get; set; } = new();
 }

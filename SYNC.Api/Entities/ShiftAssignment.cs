@@ -12,4 +12,5 @@ public class ShiftAssignment
     public bool IsReplacementRequested { get; set; } = false;
     public bool IsPresent { get; set; } = false;
     public decimal? ActualHoursWorked { get; set; }
+    public bool ExportedToFakturownia { get; set; } = false;
 }

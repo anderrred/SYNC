@@ -47,6 +47,7 @@ interface SettlementShiftDto {
     description: string;
     isPresent: boolean;
     actualHoursWorked: number | null;
+    exportedToFakturownia?: boolean;
 }
 
 function getApiErrorMessage(error: unknown, fallback: string): string {
@@ -139,7 +140,11 @@ export function mapSettlementShift(dto: SettlementShiftDto): SettlementShift {
         actualStart,
         actualEnd,
         attendance,
-        settlementStatus: attendance === 'Present' ? 'Approved' : 'Pending',
+        settlementStatus: dto.exportedToFakturownia
+            ? 'Exported'
+            : attendance === 'Present'
+                ? 'Approved'
+                : 'Pending',
         actualHoursWorked: dto.actualHoursWorked,
     };
 }
