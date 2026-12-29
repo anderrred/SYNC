@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { deleteStaff, getStaffMember, type StaffMember } from '../../api/employees';
+import { useNotification } from '../../context/NotificationContext';
 
 function padMonth(value: number) {
   return String(value).padStart(2, '0');
@@ -17,6 +18,7 @@ export default function EmployeeProfilePage() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { showSuccess, showError } = useNotification();
   const now = new Date();
   const month = Number(searchParams.get('month') ?? padMonth(now.getMonth() + 1));
   const year = Number(searchParams.get('year') ?? now.getFullYear());
@@ -48,10 +50,11 @@ export default function EmployeeProfilePage() {
     if (!window.confirm(`Czy na pewno usunąć konto ${employee.fullName}?`)) return;
 
     try {
-      await deleteStaff(employee.id);
+      const message = await deleteStaff(employee.id);
+      showSuccess(message);
       navigate('/command-center?tab=workers');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Nie udało się usunąć pracownika.');
+      showError(err instanceof Error ? err.message : 'Nie udało się usunąć pracownika.');
     }
   }
 

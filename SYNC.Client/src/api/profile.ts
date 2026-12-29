@@ -98,7 +98,7 @@ export const getMonthlySummary = async (): Promise<MonthlySummaryData> => {
 
 export const changePassword = async (
     data: ChangePasswordData
-): Promise<void> => {
+): Promise<string> => {
     if (data.newPassword.length < 8) {
         throw new Error('Nowe hasło musi mieć co najmniej 8 znaków.');
     }
@@ -116,10 +116,14 @@ export const changePassword = async (
     }
 
     try {
-        await axiosClient.post('/Auth/change-password', {
-            currentPassword: data.currentPassword,
-            newPassword: data.newPassword,
-        });
+        const { data: response } = await axiosClient.post<{ message?: string }>(
+            '/Auth/change-password',
+            {
+                currentPassword: data.currentPassword,
+                newPassword: data.newPassword,
+            }
+        );
+        return response?.message?.trim() || 'Hasło zostało pomyślnie zmienione.';
     } catch (error) {
         throw new Error(
             getApiErrorMessage(error, 'Wystąpił błąd podczas zmiany hasła.')

@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { changePassword } from '../../api/profile';
+import { useNotification } from '../../context/NotificationContext';
 import {
     Eye,
     EyeOff,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 
 export default function ChangePasswordForm() {
+    const { showSuccess, showError } = useNotification();
     const [expanded, setExpanded] = useState(false);
 
     const [currentPassword, setCurrentPassword] = useState('');
@@ -21,14 +23,12 @@ export default function ChangePasswordForm() {
     const [showNew, setShowNew] = useState(false);
     const [showConfirm, setShowConfirm] = useState(false);
 
-    const [message, setMessage] = useState('');
     const [error, setError] = useState('');
     const [submitting, setSubmitting] = useState(false);
 
     const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
 
-        setMessage('');
         setError('');
 
         if (newPassword.length < 8) {
@@ -54,13 +54,12 @@ export default function ChangePasswordForm() {
         setSubmitting(true);
 
         try {
-            await changePassword({
+            const message = await changePassword({
                 currentPassword,
                 newPassword,
                 confirmPassword,
             });
 
-            setMessage('Hasło zostało pomyślnie zmienione.');
             setCurrentPassword('');
             setNewPassword('');
             setConfirmPassword('');
@@ -68,8 +67,9 @@ export default function ChangePasswordForm() {
             setShowCurrent(false);
             setShowNew(false);
             setShowConfirm(false);
+            showSuccess(message);
         } catch (err) {
-            setError(
+            showError(
                 err instanceof Error
                     ? err.message
                     : 'Wystąpił błąd podczas zmiany hasła.'
@@ -196,12 +196,6 @@ export default function ChangePasswordForm() {
                             minLength={8}
                             maxLength={72}
                         />
-
-                        {message && (
-                            <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-                                {message}
-                            </div>
-                        )}
 
                         {error && (
                             <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
