@@ -17,6 +17,8 @@ public class ShiftService : IShiftService
         _db = db;
     }
 
+    public decimal GetDefaultHourlyRate() => PolishPayroll.GetMinimumHourlyRate(DateTime.Now.Year);
+
     public async Task<OperationResult> CreateShiftPoolAsync(CreateShiftPoolDto dto, int coordinatorId)
     {
         if (dto.Spots is < 1 or > 100)
@@ -618,20 +620,33 @@ public class ShiftService : IShiftService
     public async Task<OperationResult> ConfirmAttendanceAsync(
         int shiftId,
         int workerId,
-        bool isPresent,
+        bool? isPresent,
         decimal? actualHoursWorked = null)
     {
         if (actualHoursWorked.HasValue && (actualHoursWorked.Value < 0 || actualHoursWorked.Value > 24))
-            return new OperationResult(false, "Liczba przepracowanych godzin musi być w przedziale od 0 do 24.");
+            return new OperationResult(false, "Liczba przepracowanych godzin musi być w przedziale od 0 do 24.", OperationErrorKind.BadRequest);
 
         var assignment = await _db.ShiftAssignments
             .FirstOrDefaultAsync(sa => sa.ShiftId == shiftId && sa.WorkerId == workerId);
 
         if (assignment == null)
-            return new OperationResult(false, "Nie znaleziono przypisania pracownika do tej zmiany.");
+            return new OperationResult(false, "Nie znaleziono przypisania pracownika do tej zmiany.", OperationErrorKind.NotFound);
 
-        assignment.IsPresent = isPresent;
-        assignment.ActualHoursWorked = isPresent ? actualHoursWorked : 0m;
+        if (!isPresent.HasValue)
+        {
+            assignment.IsPresent = false;
+            assignment.ActualHoursWorked = null;
+        }
+        else if (!isPresent.Value)
+        {
+            assignment.IsPresent = false;
+            assignment.ActualHoursWorked = 0m;
+        }
+        else
+        {
+            assignment.IsPresent = true;
+            assignment.ActualHoursWorked = actualHoursWorked;
+        }
 
         await _db.SaveChangesAsync();
         return new OperationResult(true, "Obecność oraz liczba godzin zostały zaktualizowane.");
@@ -651,8 +666,7 @@ public class ShiftService : IShiftService
         if (worker == null)
             return new PayrollCalculationResultDto(false, "Nie znaleziono pracownika.", null);
 
-        if (!worker.HourlyRate.HasValue || worker.HourlyRate.Value <= 0)
-            return new PayrollCalculationResultDto(false, "Brak przypisanej stawki godzinowej dla pracownika.", null);
+        var hourlyRate = PolishPayroll.ResolveHourlyRate(worker.HourlyRate, year);
 
         var confirmedAssignments = worker.Assignments
             .Where(a => a.IsPresent)
@@ -672,29 +686,71 @@ public class ShiftService : IShiftService
             ? worker.TaxStatus.Value
             : TaxStatus.Standard;
 
-        decimal gross = Math.Round(totalHours * worker.HourlyRate.Value, 2, MidpointRounding.AwayFromZero);
-
-        decimal netFactor = status switch
-        {
-            TaxStatus.Student => 1.00m,
-            TaxStatus.Pensioner => 0.85m,
-            TaxStatus.Standard => 0.78m,
-            _ => 0.78m
-        };
-
-        decimal net = Math.Round(gross * netFactor, 2, MidpointRounding.AwayFromZero);
+        decimal gross = Math.Round(totalHours * hourlyRate, 2, MidpointRounding.AwayFromZero);
+        decimal net = PolishPayroll.CalculateNet(gross, status);
 
         var summary = new WorkerPayrollDto(
             worker.Id,
             worker.FullName,
             confirmedAssignments.Count,
             totalHours,
-            worker.HourlyRate.Value,
+            hourlyRate,
             status,
             gross,
             net
         );
 
         return new PayrollCalculationResultDto(true, "Wyliczenie wynagrodzenia zakończone pomyślnie.", summary);
+    }
+
+    public async Task<MonthlyPayrollReportDto> GetMonthlyPayrollReportAsync(int month, int year)
+    {
+        var workerIds = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.Role == UserRole.Worker)
+            .OrderBy(u => u.FullName)
+            .Select(u => u.Id)
+            .ToListAsync();
+
+        var workers = new List<WorkerPayrollDto>();
+
+        foreach (var workerId in workerIds)
+        {
+            var result = await CalculateWorkerPayrollAsync(workerId, month, year);
+            if (result.Success && result.Payroll != null)
+                workers.Add(result.Payroll);
+        }
+
+        return new MonthlyPayrollReportDto(month, year, PolishPayroll.GetMinimumHourlyRate(year), workers);
+    }
+
+    public async Task<List<SettlementShiftDto>> GetSettlementShiftsAsync(int month, int year)
+    {
+        var assignments = await _db.ShiftAssignments
+            .AsNoTracking()
+            .Include(a => a.Shift)
+            .Include(a => a.Worker)
+            .ToListAsync();
+
+        return assignments
+            .Where(a =>
+            {
+                var startLocal = a.Shift.StartTime.ToLocalTime();
+                return startLocal.Month == month && startLocal.Year == year;
+            })
+            .OrderBy(a => a.Worker.FullName)
+            .ThenBy(a => a.Shift.StartTime)
+            .Select(a => new SettlementShiftDto(
+                a.Id,
+                a.ShiftId,
+                a.WorkerId,
+                a.Worker.FullName,
+                a.Shift.StartTime,
+                a.Shift.EndTime,
+                a.Shift.Description ?? "Zmiana",
+                a.IsPresent,
+                a.ActualHoursWorked
+            ))
+            .ToList();
     }
 }

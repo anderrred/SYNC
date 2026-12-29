@@ -1,5 +1,5 @@
 
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
     CalendarDays,
     Clock3,
@@ -11,12 +11,15 @@ import {
 } from 'lucide-react';
 
 import {
-    mockSettlementShifts,
-    type SettlementShift,
+    calculateHours,
+    confirmAttendance,
+    exportSettlementStatistics,
+    getMonthlyPayroll,
+    getSettlementShifts,
     type AttendanceStatus,
-} from '../../mocks/settlementsMocks';
-
-import { exportSettlementStatistics } from '../../api/settlements';
+    type SettlementShift,
+    type WorkerPayroll,
+} from '../../api/settlements';
 import { useNotification } from '../../context/NotificationContext';
 
 const months = [
@@ -27,21 +30,15 @@ const months = [
 
 const years = ['2025', '2026', '2027'];
 
-function calculateHours(start: string, end: string): number {
-    if (!start || !end) return 0;
-
-    const [startHour, startMinute] = start.split(':').map(Number);
-    const [endHour, endMinute] = end.split(':').map(Number);
-
-    let minutes = endHour * 60 + endMinute - (startHour * 60 + startMinute);
-
-    if (minutes < 0) minutes += 24 * 60;
-
-    return minutes / 60;
-}
-
 function formatHours(hours: number): string {
     return `${hours.toFixed(2).replace('.', ',')} godz.`;
+}
+
+function formatMoney(value: number): string {
+    return new Intl.NumberFormat('pl-PL', {
+        style: 'currency',
+        currency: 'PLN',
+    }).format(value);
 }
 
 export default function SettlementsTab() {
@@ -51,26 +48,53 @@ export default function SettlementsTab() {
     const [month, setMonth] = useState(String(now.getMonth()));
     const [year, setYear] = useState(String(now.getFullYear()));
 
-    const [shifts, setShifts] = useState<SettlementShift[]>(
-        mockSettlementShifts
-    );
+    const [shifts, setShifts] = useState<SettlementShift[]>([]);
+    const [payrollByWorker, setPayrollByWorker] = useState<Record<number, WorkerPayroll>>({});
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [saving, setSaving] = useState(false);
 
     const [expandedEmployee, setExpandedEmployee] = useState<number | null>(null);
     const [selectedShift, setSelectedShift] = useState<number | null>(null);
     const [editedShift, setEditedShift] = useState<SettlementShift | null>(null);
 
-    const filteredShifts = useMemo(
-        () =>
-            shifts.filter((shift) => {
-                const date = new Date(`${shift.date}T12:00:00`);
+    async function loadSettlements() {
+        const apiMonth = Number(month) + 1;
+        const apiYear = Number(year);
 
-                return (
-                    date.getMonth() === Number(month) &&
-                    date.getFullYear() === Number(year)
-                );
-            }),
-        [shifts, month, year]
-    );
+        setLoading(true);
+        setError('');
+
+        try {
+            const [settlementShifts, payrollReport] = await Promise.all([
+                getSettlementShifts(apiMonth, apiYear),
+                getMonthlyPayroll(apiMonth, apiYear),
+            ]);
+
+            setShifts(settlementShifts);
+            setPayrollByWorker(
+                Object.fromEntries(
+                    payrollReport.workers.map((worker) => [worker.workerId, worker])
+                )
+            );
+        } catch (err: unknown) {
+            setShifts([]);
+            setPayrollByWorker({});
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : 'Nie udało się pobrać rozliczeń.'
+            );
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    useEffect(() => {
+        void loadSettlements();
+    }, [month, year]);
+
+    const filteredShifts = shifts;
 
     const employees = useMemo(() => {
         const grouped = new Map<number, SettlementShift[]>();
@@ -91,10 +115,12 @@ export default function SettlementsTab() {
             const actualHours = employeeShifts.reduce(
                 (sum, shift) =>
                     shift.attendance === 'Present'
-                        ? sum + calculateHours(shift.actualStart, shift.actualEnd)
+                        ? sum + (shift.actualHoursWorked ?? calculateHours(shift.actualStart, shift.actualEnd))
                         : sum,
                 0
             );
+
+            const payroll = payrollByWorker[id];
 
             return {
                 id,
@@ -102,10 +128,12 @@ export default function SettlementsTab() {
                 shifts: employeeShifts.length,
                 plannedHours,
                 actualHours,
+                grossAmount: payroll?.grossAmount ?? 0,
+                netAmount: payroll?.netAmount ?? 0,
                 employeeShifts,
             };
         });
-    }, [filteredShifts]);
+    }, [filteredShifts, payrollByWorker]);
 
     const totalEmployees = employees.length;
     const totalShifts = filteredShifts.length;
@@ -131,19 +159,39 @@ export default function SettlementsTab() {
         setEditedShift({ ...shift });
     }
 
-    function saveShift() {
+    async function saveShift() {
         if (!editedShift) return;
 
-        setShifts((previous) =>
-            previous.map((shift) =>
-                shift.id === editedShift.id ? editedShift : shift
-            )
-        );
+        const actualHours =
+            editedShift.attendance === 'Present'
+                ? calculateHours(editedShift.actualStart, editedShift.actualEnd)
+                : editedShift.attendance === 'Absent'
+                    ? 0
+                    : null;
 
-        setSelectedShift(null);
-        setEditedShift(null);
+        setSaving(true);
 
-        showSuccess('Korekta godzin została zapisana.');
+        try {
+            const message = await confirmAttendance(
+                editedShift.shiftId,
+                editedShift.employeeId,
+                editedShift.attendance,
+                actualHours,
+            );
+
+            setSelectedShift(null);
+            setEditedShift(null);
+            showSuccess(message || 'Korekta godzin została zapisana.');
+            await loadSettlements();
+        } catch (err: unknown) {
+            showError(
+                err instanceof Error
+                    ? err.message
+                    : 'Nie udało się zapisać obecności.'
+            );
+        } finally {
+            setSaving(false);
+        }
     }
 
     function updateAttendance(value: AttendanceStatus) {
@@ -226,6 +274,20 @@ export default function SettlementsTab() {
                 </button>
             </div>
 
+            {loading && (
+                <p className="rounded-2xl border border-blue-100 bg-white p-6 text-center text-sm text-slate-500">
+                    Ładowanie rozliczeń...
+                </p>
+            )}
+
+            {!loading && error && (
+                <p className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700">
+                    {error}
+                </p>
+            )}
+
+            {!loading && !error && (
+            <>
             {/* Statystyki */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 {statistics.map((item) => {
@@ -279,13 +341,15 @@ export default function SettlementsTab() {
                     </p>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[700px] text-left text-sm">
+                        <table className="w-full min-w-[860px] text-left text-sm">
                             <thead>
                                 <tr className="border-b border-blue-100 text-slate-500">
                                     <th className="px-4 py-3 font-medium">Pracownik</th>
                                     <th className="px-4 py-3 font-medium">Liczba zmian</th>
                                     <th className="px-4 py-3 font-medium">Planowane godziny</th>
                                     <th className="px-4 py-3 font-medium">Rzeczywiste godziny</th>
+                                    <th className="px-4 py-3 font-medium">Brutto</th>
+                                    <th className="px-4 py-3 font-medium">Netto</th>
                                     <th className="px-4 py-3 font-medium">Szczegóły</th>
                                 </tr>
                             </thead>
@@ -305,6 +369,12 @@ export default function SettlementsTab() {
                                             </td>
                                             <td className="px-4 py-4 font-semibold text-blue-700">
                                                 {formatHours(employee.actualHours)}
+                                            </td>
+                                            <td className="px-4 py-4 text-slate-600">
+                                                {formatMoney(employee.grossAmount)}
+                                            </td>
+                                            <td className="px-4 py-4 font-semibold text-slate-800">
+                                                {formatMoney(employee.netAmount)}
                                             </td>
                                             <td className="px-4 py-4">
                                                 <button
@@ -330,7 +400,7 @@ export default function SettlementsTab() {
 
                                         {expandedEmployee === employee.id && (
                                             <tr>
-                                                <td colSpan={5} className="bg-blue-50/40 p-4">
+                                                <td colSpan={7} className="bg-blue-50/40 p-4">
                                                     <div className="space-y-3">
                                                         {employee.employeeShifts.map((shift) => (
                                                             <div
@@ -387,6 +457,8 @@ export default function SettlementsTab() {
                     </div>
                 )}
             </section>
+            </>
+            )}
 
             {/* Modal edycji zmiany */}
             {selectedShift !== null && editedShift && (
@@ -496,11 +568,12 @@ export default function SettlementsTab() {
 
                                 <button
                                     type="button"
-                                    onClick={saveShift}
-                                    className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700"
+                                    onClick={() => void saveShift()}
+                                    disabled={saving}
+                                    className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
                                 >
                                     <Save size={16} />
-                                    Zapisz zmiany
+                                    {saving ? 'Zapisywanie...' : 'Zapisz zmiany'}
                                 </button>
                             </div>
                         </div>

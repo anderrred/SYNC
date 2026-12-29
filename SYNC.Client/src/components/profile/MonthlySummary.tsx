@@ -11,14 +11,34 @@ import {
 
 import { getMonthlySummary } from '../../api/profile';
 import type { MonthlySummaryData } from '../../api/profile';
+import { getMyPayroll, type WorkerPayroll } from '../../api/settlements';
+import { useAuth } from '../../context/AuthContext';
+
+function formatMoney(value: number) {
+    return new Intl.NumberFormat('pl-PL', {
+        style: 'currency',
+        currency: 'PLN',
+    }).format(value);
+}
 
 export default function MonthlySummary() {
+    const { user } = useAuth();
     const [summary, setSummary] = useState<MonthlySummaryData | null>(null);
+    const [payroll, setPayroll] = useState<WorkerPayroll | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [payrollError, setPayrollError] = useState('');
 
     useEffect(() => {
-        getMonthlySummary()
+        const now = new Date();
+        const month = now.getMonth() + 1;
+        const year = now.getFullYear();
+
+        setLoading(true);
+        setError('');
+        setPayrollError('');
+
+        const summaryRequest = getMonthlySummary()
             .then(setSummary)
             .catch((err) => {
                 setError(
@@ -26,9 +46,26 @@ export default function MonthlySummary() {
                         ? err.message
                         : 'Nie udało się załadować podsumowania.'
                 );
-            })
-            .finally(() => setLoading(false));
-    }, []);
+            });
+
+        const payrollRequest =
+            user?.role === 'Worker'
+                ? getMyPayroll(month, year)
+                    .then(setPayroll)
+                    .catch((err) => {
+                        setPayroll(null);
+                        setPayrollError(
+                            err instanceof Error
+                                ? err.message
+                                : 'Nie udało się załadować wynagrodzenia.'
+                        );
+                    })
+                : Promise.resolve();
+
+        Promise.all([summaryRequest, payrollRequest]).finally(() =>
+            setLoading(false)
+        );
+    }, [user?.role]);
 
     if (loading) {
         return (
@@ -151,7 +188,14 @@ export default function MonthlySummary() {
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {user?.role !== 'Worker' ? (
+                    <p className="text-sm text-slate-500">
+                        Rozliczenie wynagrodzenia jest dostępne na koncie pracownika.
+                    </p>
+                ) : payrollError ? (
+                    <p className="text-sm text-red-600">{payrollError}</p>
+                ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
 
                     {/* Godziny */}
                     <div className={cardStyle}>
@@ -166,18 +210,18 @@ export default function MonthlySummary() {
                         </div>
 
                         <p className="mt-4 text-3xl font-bold tracking-tight text-slate-800 transition-colors duration-300 group-hover:text-blue-700">
-                            {summary.totalHours}
+                            {payroll?.totalHours ?? 0}
                             <span className="ml-2 text-base font-medium text-slate-500">
                                 godz.
                             </span>
                         </p>
 
                         <p className="mt-2 text-xs text-slate-400 transition-colors duration-300 group-hover:text-blue-600">
-                            Łączna liczba godzin w tym miesiącu
+                            Godziny z potwierdzoną obecnością
                         </p>
                     </div>
 
-                    {/* Wynagrodzenie */}
+                    {/* Brutto */}
                     <div className={cardStyle}>
                         <div className="flex items-center justify-between gap-3">
                             <p className="text-sm font-medium text-slate-500 transition-colors duration-300 group-hover:text-blue-700">
@@ -190,14 +234,38 @@ export default function MonthlySummary() {
                         </div>
 
                         <p className="mt-4 text-3xl font-bold tracking-tight text-slate-800 transition-colors duration-300 group-hover:text-blue-700">
-                            Brak danych
+                            {formatMoney(payroll?.grossAmount ?? 0)}
                         </p>
 
                         <p className="mt-2 text-xs text-slate-400 transition-colors duration-300 group-hover:text-blue-600">
-                            Wynagrodzenie będzie dostępne po dodaniu stawki godzinowej
+                            {payroll
+                                ? `${payroll.confirmedShiftsCount} zakończonych zmian · stawka ${formatMoney(payroll.hourlyRate)}`
+                                : 'Brak danych rozliczenia'}
+                        </p>
+                    </div>
+
+                    {/* Netto */}
+                    <div className={cardStyle}>
+                        <div className="flex items-center justify-between gap-3">
+                            <p className="text-sm font-medium text-slate-500 transition-colors duration-300 group-hover:text-blue-700">
+                                Szacowane netto
+                            </p>
+
+                            <div className={iconStyle}>
+                                <WalletCards size={20} strokeWidth={1.8} />
+                            </div>
+                        </div>
+
+                        <p className="mt-4 text-3xl font-bold tracking-tight text-slate-800 transition-colors duration-300 group-hover:text-blue-700">
+                            {formatMoney(payroll?.netAmount ?? 0)}
+                        </p>
+
+                        <p className="mt-2 text-xs text-slate-400 transition-colors duration-300 group-hover:text-blue-600">
+                            Po składkach ZUS, zdrowotnej i zaliczce PIT
                         </p>
                     </div>
                 </div>
+                )}
             </section>
         </div>
     );
