@@ -195,4 +195,53 @@ public class ShiftsController : ControllerBase
         var shifts = await _shiftService.GetMyShiftsAsync(userId, from, to);
         return Ok(shifts);
     }
+
+    [HttpGet("marketplace")]
+    [Authorize(Roles = "Worker")]
+    public async Task<IActionResult> GetMarketplaceOffers()
+    {
+        var userId = GetUserId();
+        if (userId == 0)
+            return Unauthorized();
+
+        var offers = await _shiftService.GetMarketplaceOffersAsync(userId);
+        return Ok(offers);
+    }
+
+    [HttpPost("{shiftId:int}/request-replacement")]
+    [Authorize(Roles = "Worker")]
+    public async Task<IActionResult> RequestReplacement(int shiftId)
+    {
+        var userId = GetUserId();
+        if (userId == 0)
+            return Unauthorized();
+
+        var result = await _shiftService.RequestReplacementAsync(shiftId, userId);
+        return FromOperationResult(result);
+    }
+
+    [HttpPost("{shiftId:int}/take-replacement")]
+    [Authorize(Roles = "Worker")]
+    public async Task<IActionResult> TakeReplacement(int shiftId)
+    {
+        var userId = GetUserId();
+        if (userId == 0)
+            return Unauthorized();
+
+        var result = await _shiftService.TakeReplacementShiftAsync(shiftId, userId);
+        return FromOperationResult(result);
+    }
+
+    private IActionResult FromOperationResult(OperationResult result)
+    {
+        if (result.Success)
+            return Ok(new { message = result.Message });
+
+        return result.ErrorKind switch
+        {
+            OperationErrorKind.NotFound => NotFound(new { title = result.Message }),
+            OperationErrorKind.Conflict => Conflict(new { title = result.Message }),
+            _ => BadRequest(new { title = result.Message })
+        };
+    }
 }
