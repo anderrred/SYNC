@@ -153,8 +153,11 @@ export default function SettlementsTab() {
 
             showSuccess('Plik Excel został wygenerowany i pobrany.');
         } catch (error) {
-            console.error('Błąd eksportu Excel:', error);
-            showError('Nie udało się wygenerować pliku Excel.');
+            showError(
+                error instanceof Error && error.message
+                    ? error.message
+                    : 'Nie udało się wygenerować pliku Excel.',
+            );
         }
     }
 
