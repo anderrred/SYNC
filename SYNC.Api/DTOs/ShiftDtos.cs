@@ -94,10 +94,17 @@ public record SettlementShiftDto(
     DateTime EndTime,
     string Description,
     bool IsPresent,
-    decimal? ActualHoursWorked
+    decimal? ActualHoursWorked,
+    bool ExportedToFakturownia
 );
 
 public record ConfirmAttendanceDto(
     bool? IsPresent,
     decimal? ActualHoursWorked
+);
+
+public record ExportPayrollResultDto(
+    bool Success,
+    string Message,
+    int DocumentsCreated
 );

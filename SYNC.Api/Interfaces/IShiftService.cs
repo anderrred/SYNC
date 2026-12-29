@@ -27,5 +27,6 @@ public interface IShiftService
     Task<PayrollCalculationResultDto> CalculateWorkerPayrollAsync(int workerId, int month, int year);
     Task<MonthlyPayrollReportDto> GetMonthlyPayrollReportAsync(int month, int year);
     Task<List<SettlementShiftDto>> GetSettlementShiftsAsync(int month, int year);
+    Task<ExportPayrollResultDto> ExportPayrollToFakturowniaAsync(int month, int year);
     decimal GetDefaultHourlyRate();
 }

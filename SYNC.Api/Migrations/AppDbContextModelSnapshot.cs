@@ -17,7 +17,7 @@ namespace SYNC.Api.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.29")
+                .HasAnnotation("ProductVersion", "8.0.32")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -49,7 +49,7 @@ namespace SYNC.Api.Migrations
 
                     b.HasIndex("CoordinatorId");
 
-                    b.ToTable("Shifts", (string)null);
+                    b.ToTable("Shifts");
                 });
 
             modelBuilder.Entity("SYNC.Api.Entities.ShiftAssignment", b =>
@@ -59,6 +59,15 @@ namespace SYNC.Api.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal?>("ActualHoursWorked")
+                        .HasColumnType("numeric");
+
+                    b.Property<bool>("ExportedToFakturownia")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsPresent")
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("IsReplacementRequested")
                         .HasColumnType("boolean");
@@ -76,7 +85,7 @@ namespace SYNC.Api.Migrations
                     b.HasIndex("ShiftId", "WorkerId")
                         .IsUnique();
 
-                    b.ToTable("ShiftAssignments", (string)null);
+                    b.ToTable("ShiftAssignments");
                 });
 
             modelBuilder.Entity("SYNC.Api.Entities.User", b =>
@@ -90,9 +99,15 @@ namespace SYNC.Api.Migrations
                     b.Property<string>("Email")
                         .HasColumnType("text");
 
+                    b.Property<int?>("FakturowniaClientId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<decimal?>("HourlyRate")
+                        .HasColumnType("numeric");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
@@ -106,9 +121,12 @@ namespace SYNC.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int?>("TaxStatus")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
-                    b.ToTable("Users", (string)null);
+                    b.ToTable("Users");
                 });
 
             modelBuilder.Entity("SYNC.Api.Entities.Shift", b =>

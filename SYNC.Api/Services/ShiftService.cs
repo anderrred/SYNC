@@ -11,10 +11,12 @@ namespace SYNC.Api.Services;
 public class ShiftService : IShiftService
 {
     private readonly AppDbContext _db;
+    private readonly IFakturowniaService _fakturowniaService;
 
-    public ShiftService(AppDbContext db)
+    public ShiftService(AppDbContext db, IFakturowniaService fakturowniaService)
     {
         _db = db;
+        _fakturowniaService = fakturowniaService;
     }
 
     public decimal GetDefaultHourlyRate() => PolishPayroll.GetMinimumHourlyRate(DateTime.Now.Year);
@@ -632,6 +634,9 @@ public class ShiftService : IShiftService
         if (assignment == null)
             return new OperationResult(false, "Nie znaleziono przypisania pracownika do tej zmiany.", OperationErrorKind.NotFound);
 
+        if (assignment.ExportedToFakturownia)
+            return new OperationResult(false, "Nie można zmieniać obecności po eksporcie rozliczenia do Fakturowni.", OperationErrorKind.Conflict);
+
         if (!isPresent.HasValue)
         {
             assignment.IsPresent = false;
@@ -749,8 +754,135 @@ public class ShiftService : IShiftService
                 a.Shift.EndTime,
                 a.Shift.Description ?? "Zmiana",
                 a.IsPresent,
-                a.ActualHoursWorked
+                a.ActualHoursWorked,
+                a.ExportedToFakturownia
             ))
             .ToList();
+    }
+
+    public async Task<ExportPayrollResultDto> ExportPayrollToFakturowniaAsync(int month, int year)
+    {
+        if (month is < 1 or > 12 || year < 2000)
+            return new ExportPayrollResultDto(false, "Podaj poprawny miesiąc i rok.", 0);
+
+        if (!_fakturowniaService.IsConfigured)
+            return new ExportPayrollResultDto(false, "Brak konfiguracji Fakturowni. Uzupełnij subdomenę i token API.", 0);
+
+        var assignments = await _db.ShiftAssignments
+            .Include(a => a.Shift)
+            .Include(a => a.Worker)
+            .Where(a => a.IsPresent)
+            .ToListAsync();
+
+        var monthAssignments = assignments
+            .Where(a =>
+            {
+                var startLocal = a.Shift.StartTime.ToLocalTime();
+                return startLocal.Month == month && startLocal.Year == year;
+            })
+            .ToList();
+
+        if (monthAssignments.Count == 0)
+            return new ExportPayrollResultDto(false, "Brak zatwierdzonych godzin do eksportu za ten okres.", 0);
+
+        var pending = monthAssignments
+            .Where(a => !a.ExportedToFakturownia)
+            .ToList();
+
+        if (pending.Count == 0)
+            return new ExportPayrollResultDto(false, "Zatwierdzone rozliczenia za ten miesiąc zostały już wyeksportowane do Fakturowni.", 0);
+
+        var documentsCreated = 0;
+        var errors = new List<string>();
+        var issueDate = DateTime.Today;
+
+        foreach (var group in pending.GroupBy(a => a.Worker).OrderBy(g => g.Key.FullName))
+        {
+            var worker = group.Key;
+            var workerAssignments = group.ToList();
+            var payroll = CalculateExportPayroll(worker, workerAssignments, year);
+
+            if (payroll.NetAmount <= 0)
+            {
+                errors.Add($"{worker.FullName}: brak kwoty netto do eksportu.");
+                continue;
+            }
+
+            if (worker.FakturowniaClientId == null)
+            {
+                var clientResult = await _fakturowniaService.CreateClientAsync(worker);
+                if (!clientResult.Success || clientResult.Id == null)
+                {
+                    errors.Add($"{worker.FullName}: {clientResult.Message}");
+                    continue;
+                }
+
+                worker.FakturowniaClientId = clientResult.Id.Value;
+                await _db.SaveChangesAsync();
+            }
+
+            var positionName =
+                $"Wynagrodzenie {month:00}/{year}: {payroll.TotalHours:0.00} h × {payroll.HourlyRate:0.00} zł, " +
+                $"brutto {payroll.GrossAmount:0.00} zł, netto {payroll.NetAmount:0.00} zł, status {payroll.TaxStatus}";
+
+            var billResult = await _fakturowniaService.CreateBillAsync(
+                worker.FakturowniaClientId.Value,
+                worker.FullName,
+                worker.Email,
+                worker.PhoneNumber,
+                positionName,
+                payroll.NetAmount,
+                issueDate);
+
+            if (!billResult.Success)
+            {
+                errors.Add($"{worker.FullName}: {billResult.Message}");
+                continue;
+            }
+
+            foreach (var assignment in workerAssignments)
+                assignment.ExportedToFakturownia = true;
+
+            await _db.SaveChangesAsync();
+            documentsCreated++;
+        }
+
+        if (errors.Count > 0)
+        {
+            var prefix = documentsCreated > 0
+                ? $"Wyeksportowano {documentsCreated} rachunków, ale część pozycji nie została wysłana. "
+                : "Eksport do Fakturowni nie powiódł się. ";
+            return new ExportPayrollResultDto(false, prefix + string.Join(" ", errors), documentsCreated);
+        }
+
+        return new ExportPayrollResultDto(
+            true,
+            $"Pomyślnie wyeksportowano {documentsCreated} rachunków do Fakturowni.",
+            documentsCreated);
+    }
+
+    private static WorkerPayrollDto CalculateExportPayroll(User worker, List<ShiftAssignment> assignments, int year)
+    {
+        var hourlyRate = PolishPayroll.ResolveHourlyRate(worker.HourlyRate, year);
+        decimal totalHours = assignments.Sum(a =>
+            a.ActualHoursWorked ?? (decimal)(a.Shift.EndTime - a.Shift.StartTime).TotalHours);
+        totalHours = Math.Round(totalHours, 2, MidpointRounding.AwayFromZero);
+
+        var status = worker.TaxStatus.HasValue && Enum.IsDefined(typeof(TaxStatus), worker.TaxStatus.Value)
+            ? worker.TaxStatus.Value
+            : TaxStatus.Standard;
+
+        decimal gross = Math.Round(totalHours * hourlyRate, 2, MidpointRounding.AwayFromZero);
+        decimal net = PolishPayroll.CalculateNet(gross, status);
+
+        return new WorkerPayrollDto(
+            worker.Id,
+            worker.FullName,
+            assignments.Count,
+            totalHours,
+            hourlyRate,
+            status,
+            gross,
+            net);
     }
 }
