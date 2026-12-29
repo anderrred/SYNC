@@ -46,6 +46,29 @@ function mapUser(data: AuthResponse): User {
     };
 }
 
+function getApiErrorMessage(error: unknown, fallback: string): string {
+    if (!axios.isAxiosError(error)) {
+        return error instanceof Error && error.message ? error.message : fallback;
+    }
+
+    const data = error.response?.data;
+    if (typeof data === 'string' && data.trim()) {
+        return data;
+    }
+
+    if (data && typeof data === 'object') {
+        const payload = data as { title?: string; message?: string };
+        if (typeof payload.title === 'string' && payload.title.trim()) {
+            return payload.title;
+        }
+        if (typeof payload.message === 'string' && payload.message.trim()) {
+            return payload.message;
+        }
+    }
+
+    return fallback;
+}
+
 export async function login(credentials: LoginCredentials): Promise<User> {
     try {
         const { data } = await axiosClient.post<AuthResponse>('/Auth/login', credentials);
@@ -53,9 +76,9 @@ export async function login(credentials: LoginCredentials): Promise<User> {
         return mapUser(data);
     } catch (error) {
         if (axios.isAxiosError(error) && error.response?.status === 401) {
-            throw new Error('Nieprawidłowy email lub hasło');
+            throw new Error(getApiErrorMessage(error, 'Nieprawidłowy email lub hasło'));
         }
 
-        throw new Error('Nie udało się zalogować. Spróbuj ponownie.');
+        throw new Error(getApiErrorMessage(error, 'Nie udało się zalogować. Spróbuj ponownie.'));
     }
 }
