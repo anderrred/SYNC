@@ -35,6 +35,7 @@ export interface MyShift {
   startTime: string;
   endTime: string;
   description: string;
+  isReplacementRequested: boolean;
 }
 
 function getApiErrorMessage(error: unknown, fallback: string): string {

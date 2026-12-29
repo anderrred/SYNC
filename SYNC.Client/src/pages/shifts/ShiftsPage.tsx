@@ -11,9 +11,10 @@ import {
   List,
 } from 'lucide-react';
 
+import { requestReplacement } from '../../api/marketplace';
 import { getMyShifts, type MyShift } from '../../api/shifts';
 import { useAuth } from '../../context/AuthContext';
-import { useMarketplace } from '../../context/MarketplaceContext';
+import { useNotification } from '../../context/NotificationContext';
 
 type ViewMode = 'timeline' | 'list' | 'grid';
 
@@ -24,6 +25,7 @@ interface ScheduleShift {
   endTime: Date;
   department: string;
   color: string;
+  isReplacementRequested: boolean;
 }
 
 const polishDate = new Intl.DateTimeFormat('pl-PL', {
@@ -118,6 +120,7 @@ function mapMyShift(shift: MyShift, userId: string): ScheduleShift | null {
     endTime,
     department,
     color: colorForDepartment(department),
+    isReplacementRequested: Boolean(shift.isReplacementRequested),
   };
 }
 
@@ -155,13 +158,14 @@ function getShiftColors(color: string) {
 
 export default function ShiftsPage() {
   const { user } = useAuth();
-  const { publishOffer, isPublished } = useMarketplace();
+  const { showSuccess, showError } = useNotification();
 
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('timeline');
   const [shifts, setShifts] = useState<ScheduleShift[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [publishingShiftId, setPublishingShiftId] = useState<string | null>(null);
 
   const today = new Date();
   const weekStart = startOfWeek(selectedDate);
@@ -236,30 +240,48 @@ export default function ShiftsPage() {
     setSelectedDate(new Date());
   }
 
-  function handlePublishShift(shift: ScheduleShift) {
-    if (!user || isPublished(shift.id)) {
+  async function handlePublishShift(shift: ScheduleShift) {
+    if (!user || shift.isReplacementRequested || publishingShiftId) {
       return;
     }
 
-    publishOffer({
-      id: `offer-${shift.id}`,
-      shiftId: shift.id,
-      ownerId: user.id,
-      owner: user,
-      startTime: shift.startTime.toISOString(),
-      endTime: shift.endTime.toISOString(),
-      department: shift.department,
-      createdAt: new Date().toISOString(),
-    });
+    const shiftId = Number(shift.id);
+    if (!Number.isFinite(shiftId)) {
+      showError('Nie udało się rozpoznać wybranej zmiany.');
+      return;
+    }
+
+    setPublishingShiftId(shift.id);
+
+    try {
+      const message = await requestReplacement(shiftId);
+      setShifts((current) =>
+        current.map((item) =>
+          item.id === shift.id
+            ? { ...item, isReplacementRequested: true }
+            : item,
+        ),
+      );
+      showSuccess(message || 'Zmiana została wystawiona na giełdę.');
+    } catch (err: unknown) {
+      showError(
+        err instanceof Error
+          ? err.message
+          : 'Nie udało się wystawić zmiany na giełdę.',
+      );
+    } finally {
+      setPublishingShiftId(null);
+    }
   }
 
   function renderPublishButton(shift: ScheduleShift) {
-    const published = isPublished(shift.id);
+    const published = shift.isReplacementRequested;
+    const publishing = publishingShiftId === shift.id;
 
     return (
       <button
         type="button"
-        disabled={published || !user}
+        disabled={published || publishing || !user}
         onClick={() => handlePublishShift(shift)}
         className={`rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
           published
@@ -267,7 +289,11 @@ export default function ShiftsPage() {
             : 'bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50'
         }`}
       >
-        {published ? 'Wystawiono na giełdę' : 'Wystaw na giełdę'}
+        {published
+          ? 'Wystawiono na giełdę'
+          : publishing
+            ? 'Wystawianie...'
+            : 'Wystaw na giełdę'}
       </button>
     );
   }

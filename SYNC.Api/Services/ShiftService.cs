@@ -452,10 +452,10 @@ public class ShiftService : IShiftService
             .FirstOrDefaultAsync(sa => sa.ShiftId == shiftId && sa.WorkerId == workerId);
 
         if (assignment == null)
-            return new OperationResult(false, "Nie jesteś przypisany do tej zmiany.");
+            return new OperationResult(false, "Nie jesteś przypisany do tej zmiany.", OperationErrorKind.BadRequest);
 
         if (assignment.IsReplacementRequested)
-            return new OperationResult(false, "Ta zmiana jest już wystawiona na giełdzie.");
+            return new OperationResult(false, "Ta zmiana jest już wystawiona na giełdzie.", OperationErrorKind.Conflict);
 
         assignment.IsReplacementRequested = true;
         await _db.SaveChangesAsync();
@@ -470,19 +470,19 @@ public class ShiftService : IShiftService
             .FirstOrDefaultAsync(sa => sa.ShiftId == shiftId && sa.IsReplacementRequested);
 
         if (assignment == null)
-            return new OperationResult(false, "Nie znaleziono dostępnej zmiany na giełdzie.");
+            return new OperationResult(false, "Nie znaleziono dostępnej zmiany na giełdzie.", OperationErrorKind.NotFound);
 
         if (assignment.WorkerId == takingWorkerId)
-            return new OperationResult(false, "Nie możesz przejąć własnej oferty zmiany.");
+            return new OperationResult(false, "Nie możesz przejąć własnej oferty zmiany.", OperationErrorKind.Conflict);
 
         var workerExists = await _db.Users.AnyAsync(u => u.Id == takingWorkerId && u.Role == UserRole.Worker);
         if (!workerExists)
-            return new OperationResult(false, "Nie znaleziono pracownika.");
+            return new OperationResult(false, "Nie znaleziono pracownika.", OperationErrorKind.BadRequest);
 
         var alreadyAssigned = await _db.ShiftAssignments
             .AnyAsync(sa => sa.ShiftId == shiftId && sa.WorkerId == takingWorkerId);
         if (alreadyAssigned)
-            return new OperationResult(false, "Jesteś już przypisany do tej zmiany.");
+            return new OperationResult(false, "Jesteś już przypisany do tej zmiany.", OperationErrorKind.Conflict);
 
         var targetStart = assignment.Shift.StartTime;
         var targetEnd = assignment.Shift.EndTime;
@@ -496,7 +496,7 @@ public class ShiftService : IShiftService
                 sa.Shift.EndTime > targetStart);
 
         if (hasTimeConflict)
-            return new OperationResult(false, "Masz już inną zmianę w kolidujących godzinach.");
+            return new OperationResult(false, "Masz już inną zmianę w kolidujących godzinach.", OperationErrorKind.Conflict);
 
         assignment.WorkerId = takingWorkerId;
         assignment.IsReplacementRequested = false;
@@ -591,10 +591,28 @@ public class ShiftService : IShiftService
                 a.ShiftId,
                 a.Shift.StartTime,
                 a.Shift.EndTime,
-                a.Shift.Description ?? "Zmiana"
+                a.Shift.Description ?? "Zmiana",
+                a.IsReplacementRequested
             ))
             .ToListAsync();
+    }
 
+    public async Task<List<MarketplaceOfferDto>> GetMarketplaceOffersAsync(int currentWorkerId)
+    {
+        return await _db.ShiftAssignments
+            .AsNoTracking()
+            .Where(sa => sa.IsReplacementRequested && sa.WorkerId != currentWorkerId)
+            .OrderBy(sa => sa.Shift.StartTime)
+            .Select(sa => new MarketplaceOfferDto(
+                sa.Id,
+                sa.ShiftId,
+                sa.WorkerId,
+                sa.Worker.FullName,
+                sa.Shift.StartTime,
+                sa.Shift.EndTime,
+                sa.Shift.Description ?? "Zmiana"
+            ))
+            .ToListAsync();
     }
     
     public async Task<OperationResult> ConfirmAttendanceAsync(
@@ -650,8 +668,8 @@ public class ShiftService : IShiftService
 
         totalHours = Math.Round(totalHours, 2, MidpointRounding.AwayFromZero);
 
-        var status = Enum.IsDefined(typeof(TaxStatus), worker.TaxStatus)
-            ? worker.TaxStatus
+        var status = worker.TaxStatus.HasValue && Enum.IsDefined(typeof(TaxStatus), worker.TaxStatus.Value)
+            ? worker.TaxStatus.Value
             : TaxStatus.Standard;
 
         decimal gross = Math.Round(totalHours * worker.HourlyRate.Value, 2, MidpointRounding.AwayFromZero);

@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeftRight,
   CalendarDays,
@@ -12,7 +12,7 @@ import {
   Inbox,
 } from 'lucide-react';
 
-import { useMarketplace } from '../../context/MarketplaceContext';
+import { getMarketplaceOffers, takeReplacement } from '../../api/marketplace';
 import { useNotification } from '../../context/NotificationContext';
 import type { MarketplaceOffer } from '../../types/marketplace';
 
@@ -39,21 +39,63 @@ function formatTime(value: string) {
 }
 
 export default function MarketplacePage() {
-  const { offers, removeOffer } = useMarketplace();
   const { showSuccess, showError } = useNotification();
 
+  const [offers, setOffers] = useState<MarketplaceOffer[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [takingOver, setTakingOver] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [selectedOffer, setSelectedOffer] =
     useState<MarketplaceOffer | null>(null);
 
-  function takeOverOffer(offer: MarketplaceOffer) {
+  async function loadOffers(showSpinner = true) {
+    if (showSpinner) {
+      setLoading(true);
+    }
+    setError('');
+
     try {
-      removeOffer(offer.id);
+      const data = await getMarketplaceOffers();
+      setOffers(data);
+    } catch (err: unknown) {
+      setOffers([]);
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Nie udało się pobrać ofert giełdy.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadOffers();
+  }, []);
+
+  async function takeOverOffer(offer: MarketplaceOffer) {
+    const shiftId = Number(offer.shiftId);
+    if (!Number.isFinite(shiftId)) {
+      showError('Nie udało się rozpoznać wybranej zmiany.');
+      return;
+    }
+
+    setTakingOver(true);
+
+    try {
+      const message = await takeReplacement(shiftId);
       setSelectedOffer(null);
-      showSuccess('Zmiana została przejęta pomyślnie.');
-    } catch (error) {
-      console.error('Błąd podczas przejmowania zmiany:', error);
-      showError('Nie udało się przejąć zmiany. Spróbuj ponownie.');
+      showSuccess(message || 'Zmiana została przejęta pomyślnie.');
+      await loadOffers(false);
+    } catch (err: unknown) {
+      showError(
+        err instanceof Error
+          ? err.message
+          : 'Nie udało się przejąć zmiany. Spróbuj ponownie.',
+      );
+    } finally {
+      setTakingOver(false);
     }
   }
 
@@ -79,7 +121,7 @@ export default function MarketplacePage() {
 
           <div className="flex flex-col items-stretch gap-3 min-[420px]:flex-row min-[420px]:items-center sm:justify-end">
             <span className="whitespace-nowrap rounded-full border border-blue-200 bg-blue-50 px-4 py-2 text-center text-sm font-semibold text-blue-700">
-              {offers.length} dostępnych ofert
+              {loading || error ? '…' : `${offers.length} dostępnych ofert`}
             </span>
 
             <div className="flex justify-center rounded-full border border-blue-100 bg-blue-50 p-1">
@@ -116,7 +158,15 @@ export default function MarketplacePage() {
       </section>
 
       {/* Lista ofert */}
-      {offers.length === 0 ? (
+      {loading ? (
+        <section className="rounded-[24px] border border-blue-100 bg-white px-5 py-12 text-center shadow-sm sm:rounded-[28px] sm:px-6 sm:py-16">
+          <p className="text-sm text-slate-500">Ładowanie ofert giełdy...</p>
+        </section>
+      ) : error ? (
+        <section className="rounded-[24px] border border-red-200 bg-red-50 px-5 py-12 text-center shadow-sm sm:rounded-[28px] sm:px-6 sm:py-16">
+          <p className="text-sm font-medium text-red-700">{error}</p>
+        </section>
+      ) : offers.length === 0 ? (
         <section className="rounded-[24px] border border-blue-100 bg-white px-5 py-12 text-center shadow-sm sm:rounded-[28px] sm:px-6 sm:py-16">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-500">
             <Inbox size={32} />
@@ -327,10 +377,11 @@ export default function MarketplacePage() {
 
               <button
                 type="button"
+                disabled={takingOver}
                 onClick={() => takeOverOffer(selectedOffer)}
-                className="w-full flex-1 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-700"
+                className="w-full flex-1 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
               >
-                Przejmij zmianę
+                {takingOver ? 'Przejmowanie...' : 'Przejmij zmianę'}
               </button>
             </div>
           </section>

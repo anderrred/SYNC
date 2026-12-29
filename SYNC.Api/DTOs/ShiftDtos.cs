@@ -2,7 +2,19 @@ using SYNC.Api.Entities;
 
 namespace SYNC.Api.DTOs;
 
-public record OperationResult(bool Success, string Message);
+public enum OperationErrorKind
+{
+    None,
+    BadRequest,
+    NotFound,
+    Conflict
+}
+
+public record OperationResult(
+    bool Success,
+    string Message,
+    OperationErrorKind ErrorKind = OperationErrorKind.None
+);
 public record CreateShiftPoolDto(DateTime StartTime, DateTime EndTime, string Description, int Spots);
 public record CrmWorkerDto(int WorkerId, string FullName);
 public record CrmShiftDto(
@@ -33,6 +45,17 @@ public record ImportResultDto(int Successful, int Failed, List<string> Errors);
 public record MyShiftDto(
     int AssignmentId,
     int ShiftId,
+    DateTime StartTime,
+    DateTime EndTime,
+    string Description,
+    bool IsReplacementRequested
+);
+
+public record MarketplaceOfferDto(
+    int AssignmentId,
+    int ShiftId,
+    int OwnerId,
+    string OwnerFullName,
     DateTime StartTime,
     DateTime EndTime,
     string Description

@@ -20,6 +20,7 @@ public interface IShiftService
     Task<OperationResult> UpdateWorkerAsync(int workerId, UpdateWorkerDto dto);
     Task<OperationResult> DeleteWorkerAsync(int workerId);
     Task<List<MyShiftDto>> GetMyShiftsAsync(int userId, DateTime? from = null, DateTime? to = null);
+    Task<List<MarketplaceOfferDto>> GetMarketplaceOffersAsync(int currentWorkerId);
     Task<OperationResult> RequestReplacementAsync(int shiftId, int workerId);
     Task<OperationResult> TakeReplacementShiftAsync(int shiftId, int takingWorkerId);
     Task<OperationResult> ConfirmAttendanceAsync(int shiftId, int workerId, bool isPresent, decimal? actualHoursWorked = null);

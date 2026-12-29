@@ -10,7 +10,7 @@ public class User
     public UserRole Role { get; set; }
 
     public decimal? HourlyRate { get; set; }
-    public TaxStatus TaxStatus { get; set; } = TaxStatus.Standard;
+    public TaxStatus? TaxStatus { get; set; } = global::SYNC.Api.Entities.TaxStatus.Standard;
 
     public List<ShiftAssignment> Assignments { get; set; } = new();
 }

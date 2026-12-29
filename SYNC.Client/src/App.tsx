@@ -8,8 +8,6 @@ import {
 
 import { NotificationProvider } from './context/NotificationContext';
 import { AuthProvider } from './context/AuthContext';
-import { MarketplaceProvider } from './context/MarketplaceContext';
-
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import AppLayout from './components/layout/AppLayout';
 import Coordinator from './pages/Coordinator';
@@ -24,45 +22,43 @@ import MarketplacePage from './pages/marketplace/MarketplacePage';
 function App() {
   return (
     <AuthProvider>
-      <MarketplaceProvider>
-        <NotificationProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route path="/login" element={<LoginPage />} />
+      <NotificationProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
 
-              <Route element={<ProtectedRoute />}>
-                <Route element={<AppLayout />}>
-                  <Route path="/" element={<Navigate to="/profile" replace />} />
-                  <Route path="/shifts" element={<ShiftsPage />} />
-                  <Route path="/marketplace" element={<MarketplacePage />} />
-                  <Route path="/profile" element={<ProfilePage />} />
+            <Route element={<ProtectedRoute />}>
+              <Route element={<AppLayout />}>
+                <Route path="/" element={<Navigate to="/profile" replace />} />
+                <Route path="/shifts" element={<ShiftsPage />} />
+                <Route path="/marketplace" element={<MarketplacePage />} />
+                <Route path="/profile" element={<ProfilePage />} />
 
+                <Route
+                  element={
+                    <ProtectedRoute allowedRoles={['Admin']} />
+                  }
+                >
                   <Route
-                    element={
-                      <ProtectedRoute allowedRoles={['Admin']} />
-                    }
-                  >
-                    <Route
-                      path="/employees"
-                      element={<EmployeesPage />}
-                    />
-                    <Route
-                      path="/employees/:id"
-                      element={<EmployeeProfilePage />}
-                    />
-                    <Route
-                      path="/command-center"
-                      element={<Coordinator />}
-                    />
-                  </Route>
+                    path="/employees"
+                    element={<EmployeesPage />}
+                  />
+                  <Route
+                    path="/employees/:id"
+                    element={<EmployeeProfilePage />}
+                  />
+                  <Route
+                    path="/command-center"
+                    element={<Coordinator />}
+                  />
                 </Route>
               </Route>
+            </Route>
 
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
-          </BrowserRouter>
-        </NotificationProvider>
-      </MarketplaceProvider>
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </BrowserRouter>
+      </NotificationProvider>
     </AuthProvider>
   );
 }
