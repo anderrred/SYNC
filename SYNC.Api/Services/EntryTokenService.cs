@@ -35,42 +35,7 @@ public class EntryTokenService : IEntryTokenService
 
     public bool TryValidateAndExtractUserId(string token, out int userId)
     {
-        userId = 0;
-        if (string.IsNullOrWhiteSpace(token))
-            return false;
-
-        var parts = token.Split('.');
-        if (parts.Length != 2)
-            return false;
-
-        var expectedSig = ComputeHmac(parts[0]);
-        byte[] actualSig;
-        try
-        {
-            actualSig = Base64UrlDecode(parts[1]);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (!CryptographicOperations.FixedTimeEquals(expectedSig, actualSig))
-            return false;
-
-        try
-        {
-            var payloadBytes = Base64UrlDecode(parts[0]);
-            var payload = JsonSerializer.Deserialize<EntryTokenPayload>(payloadBytes);
-            if (payload is null || payload.Uid <= 0)
-                return false;
-
-            userId = payload.Uid;
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
+        return ValidateToken(token, out userId) == EntryTokenValidationStatus.Valid;
     }
 
     private byte[] ComputeHmac(string payloadB64)
@@ -93,5 +58,48 @@ public class EntryTokenService : IEntryTokenService
         return Convert.FromBase64String(padded);
     }
 
-    private sealed record EntryTokenPayload(int Uid, string Nonce, long Iat);
+    private sealed record EntryTokenPayload(int Uid, string Nonce, long Iat, long? Exp = null);
+    
+    public EntryTokenValidationStatus ValidateToken(string token, out int userId)
+    {
+        userId = 0;
+        if (string.IsNullOrWhiteSpace(token))
+            return EntryTokenValidationStatus.Invalid;
+
+        var parts = token.Split('.');
+        if (parts.Length != 2)
+            return EntryTokenValidationStatus.Invalid;
+
+        var expectedSig = ComputeHmac(parts[0]);
+        byte[] actualSig;
+        try
+        {
+            actualSig = Base64UrlDecode(parts[1]);
+        }
+        catch
+        {
+            return EntryTokenValidationStatus.Invalid;
+        }
+
+        if (!CryptographicOperations.FixedTimeEquals(expectedSig, actualSig))
+            return EntryTokenValidationStatus.Invalid;
+
+        try
+        {
+            var payloadBytes = Base64UrlDecode(parts[0]);
+            var payload = JsonSerializer.Deserialize<EntryTokenPayload>(payloadBytes);
+            if (payload is null || payload.Uid <= 0)
+                return EntryTokenValidationStatus.Invalid;
+
+            if (payload.Exp.HasValue && DateTimeOffset.UtcNow.ToUnixTimeSeconds() > payload.Exp.Value)
+                return EntryTokenValidationStatus.Expired;
+
+            userId = payload.Uid;
+            return EntryTokenValidationStatus.Valid;
+        }
+        catch
+        {
+            return EntryTokenValidationStatus.Invalid;
+        }
+    }
 }
