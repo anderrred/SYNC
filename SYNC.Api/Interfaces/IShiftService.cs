@@ -29,4 +29,5 @@ public interface IShiftService
     Task<List<SettlementShiftDto>> GetSettlementShiftsAsync(int month, int year);
     Task<ExportPayrollResultDto> ExportPayrollToFakturowniaAsync(int month, int year);
     decimal GetDefaultHourlyRate();
+    Task<ScanAttendanceResultDto> ScanEntryQrAsync(string token);
 }

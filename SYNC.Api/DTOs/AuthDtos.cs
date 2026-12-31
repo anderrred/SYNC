@@ -23,3 +23,26 @@ public record EntryQrTokenDto(
     int UserId,
     DateTime IssuedAtUtc
 );
+
+public record ScanQrTokenDto(string Token);
+
+public enum ScanAttendanceErrorKind
+{
+    None,
+    InvalidToken,
+    ExpiredToken,
+    UserNotFound,
+    NoActiveShift,
+    AlreadyPresent,
+    ExportedToFakturownia
+}
+
+public record ScanAttendanceResultDto(
+    bool Success,
+    string Message,
+    ScanAttendanceErrorKind ErrorKind,
+    int? UserId,
+    string? WorkerFullName,
+    int? ShiftId,
+    string? ShiftDescription
+);

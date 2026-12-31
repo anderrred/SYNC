@@ -312,4 +312,31 @@ public class ShiftsController : ControllerBase
             _ => BadRequest(new { title = result.Message })
         };
     }
+    [HttpPost("scan-qr")]
+    [Authorize(Roles = "Admin,Leader")]
+    public async Task<IActionResult> ScanQr([FromBody] ScanQrTokenDto? dto)
+    {
+        if (dto == null || string.IsNullOrWhiteSpace(dto.Token))
+            return BadRequest(new ScanAttendanceResultDto(
+                false,
+                "Brak tokenu QR.",
+                ScanAttendanceErrorKind.InvalidToken,
+                null,
+                null,
+                null,
+                null));
+
+        var result = await _shiftService.ScanEntryQrAsync(dto.Token);
+
+        if (result.Success)
+            return Ok(result);
+
+        return result.ErrorKind switch
+        {
+            ScanAttendanceErrorKind.AlreadyPresent => Conflict(result),
+            ScanAttendanceErrorKind.ExportedToFakturownia => Conflict(result),
+            ScanAttendanceErrorKind.UserNotFound => NotFound(result),
+            _ => BadRequest(result)
+        };
+    }
 }

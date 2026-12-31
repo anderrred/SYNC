@@ -12,11 +12,13 @@ public class ShiftService : IShiftService
 {
     private readonly AppDbContext _db;
     private readonly IFakturowniaService _fakturowniaService;
+    private readonly IEntryTokenService _entryTokenService;
 
-    public ShiftService(AppDbContext db, IFakturowniaService fakturowniaService)
+    public ShiftService(AppDbContext db, IFakturowniaService fakturowniaService, IEntryTokenService entryTokenService)
     {
         _db = db;
         _fakturowniaService = fakturowniaService;
+        _entryTokenService = entryTokenService;
     }
 
     public decimal GetDefaultHourlyRate() => PolishPayroll.GetMinimumHourlyRate(DateTime.Now.Year);
@@ -884,5 +886,105 @@ public class ShiftService : IShiftService
             status,
             gross,
             net);
+    }
+    public async Task<ScanAttendanceResultDto> ScanEntryQrAsync(string token)
+    {
+        var tokenStatus = _entryTokenService.ValidateToken(token, out var userId);
+        if (tokenStatus == EntryTokenValidationStatus.Expired)
+        {
+            return new ScanAttendanceResultDto(
+                false,
+                "Token QR wygasł. Wygeneruj nowy kod.",
+                ScanAttendanceErrorKind.ExpiredToken,
+                null,
+                null,
+                null,
+                null);
+        }
+
+        if (tokenStatus != EntryTokenValidationStatus.Valid || userId <= 0)
+        {
+            return new ScanAttendanceResultDto(
+                false,
+                "Nieprawidłowy token QR.",
+                ScanAttendanceErrorKind.InvalidToken,
+                null,
+                null,
+                null,
+                null);
+        }
+
+        var worker = await _db.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == userId);
+
+        if (worker == null)
+        {
+            return new ScanAttendanceResultDto(
+                false,
+                "Nie znaleziono użytkownika powiązanego z tokenem.",
+                ScanAttendanceErrorKind.UserNotFound,
+                userId,
+                null,
+                null,
+                null);
+        }
+
+        var nowUtc = DateTime.UtcNow;
+
+        var activeAssignment = await _db.ShiftAssignments
+            .Include(sa => sa.Shift)
+            .FirstOrDefaultAsync(sa =>
+                sa.WorkerId == userId &&
+                sa.Shift.StartTime <= nowUtc &&
+                sa.Shift.EndTime >= nowUtc);
+
+        if (activeAssignment == null)
+        {
+            return new ScanAttendanceResultDto(
+                false,
+                "Brak aktywnej zmiany, do której pracownik jest przypisany.",
+                ScanAttendanceErrorKind.NoActiveShift,
+                worker.Id,
+                worker.FullName,
+                null,
+                null);
+        }
+
+        if (activeAssignment.ExportedToFakturownia)
+        {
+            return new ScanAttendanceResultDto(
+                false,
+                "Rozliczenie tej zmiany zostało już wyeksportowane do Fakturowni.",
+                ScanAttendanceErrorKind.ExportedToFakturownia,
+                worker.Id,
+                worker.FullName,
+                activeAssignment.ShiftId,
+                activeAssignment.Shift.Description ?? "Zmiana");
+        }
+
+        if (activeAssignment.IsPresent)
+        {
+            return new ScanAttendanceResultDto(
+                false,
+                "Obecność na tej zmianie została już potwierdzona.",
+                ScanAttendanceErrorKind.AlreadyPresent,
+                worker.Id,
+                worker.FullName,
+                activeAssignment.ShiftId,
+                activeAssignment.Shift.Description ?? "Zmiana");
+        }
+
+        activeAssignment.IsPresent = true;
+        await _db.SaveChangesAsync();
+
+        return new ScanAttendanceResultDto(
+            true,
+            "Obecność została zarejestrowana.",
+            ScanAttendanceErrorKind.None,
+            worker.Id,
+            worker.FullName,
+            activeAssignment.ShiftId,
+            activeAssignment.Shift.Description ?? "Zmiana");
     }
 }
