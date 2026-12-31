@@ -17,3 +17,9 @@ public record AuthResponseDto(
 );
 
 public record ChangePasswordDto(string CurrentPassword, string NewPassword);
+
+public record EntryQrTokenDto(
+    string Token,
+    int UserId,
+    DateTime IssuedAtUtc
+);
